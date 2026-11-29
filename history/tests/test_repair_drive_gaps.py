@@ -526,6 +526,20 @@ class RepairDriveGapsTest(unittest.TestCase):
         self.repair(TRIP, now=at(11, 20))
         self.assertEqual(self.end_of(drive["id"]), before)
 
+    def test_repaired_end_within_the_odometer_gap_of_the_next_start_stays(self):
+        # The odometer shows whole km, so 0.4 km of difference allows 400 m of real move.
+        drive = self.stale_trip()
+        before = self.end_of(drive["id"])
+        self.next_drive(10520.4, 12.0036, 34.0)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"]), before)
+
+    def test_repaired_end_beyond_the_odometer_gap_of_the_next_start_is_healed(self):
+        drive = self.stale_trip()
+        self.next_drive(10520.4, 12.0063, 34.0)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"])[1:3], (12.0063, 34.0))
+
     def test_repaired_end_with_km_missing_before_the_next_start_stays(self):
         drive = self.stale_trip()
         before = self.end_of(drive["id"])
@@ -552,6 +566,21 @@ class RepairDriveGapsTest(unittest.TestCase):
         self.next_drive(10505.2, 12.2, 34.3)
         self.repair(records, now=at(11, 20))
         self.assertEqual(self.end_of(1)[:3], (50, 12.0, 34.0))
+
+    def test_extended_end_with_a_stale_location_takes_the_next_drive_start(self):
+        self.drive(1, at(11, 16), at(11, 16, 30), 10480.0, 10500.003)
+        records = [
+            (at(11, 15), "10480"),
+            *steps(at(11, 16), 10480, at(11, 16, 30), 10500),
+            (at(11, 16, 35), "10502"),
+            (at(11, 16, 40), "10505"),
+        ]
+        repairs = self.repair(records, [(at(11, 14), 12.0, 34.0)], now=at(11, 18))
+        self.assertEqual([(r["kind"], r["drive_id"]) for r in repairs], [("extended_end", 1)])
+        self.assertEqual(self.end_of(1)[1:3], (12.0, 34.0))
+        self.next_drive(10505.2, 12.2, 34.3)
+        self.repair(records, now=at(11, 20))
+        self.assertEqual(self.end_of(1)[1:], (12.2, 34.3, None, None))
 
     def test_repaired_end_moved_to_the_confirmed_time_is_healed(self):
         drive = self.stale_trip()

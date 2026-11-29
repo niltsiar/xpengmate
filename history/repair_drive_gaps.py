@@ -21,17 +21,19 @@ moment. A moved edge loses its address until the next backfill. Each repair is a
 HA's tracker repeats its last fix while the car sends no data, so a repaired end can sit
 where the drive started. Every pass compares each end position that an ``inserted`` or
 ``extended_end`` repair wrote with the start of the next drive. When that drive starts
-within ``KM_TOLERANCE`` of the end km and more than ``STALE_END_M`` away, the end takes
-its coordinates and loses its address and geofence. After a repair or such a heal, the
+within ``KM_TOLERANCE`` of the end km and farther away than ``STALE_END_M`` plus 1000 m per
+km of difference, the end takes its coordinates and loses its address and geofence. After a
+repair or such a heal, the
 transaction also fills every closed drive edge and charge of the car that has no geofence,
 and each fenced charge without a cost, in a savepoint: a failed fill rolls back only
 itself.
 
 Open drives with a later drive or charging process are closed first, from their
-positions, like the app's ``close_drive``. A car with a live drive is skipped.
+positions, like the app's ``close_drive``. A car with a live drive gets no gap repair and no
+heal.
 
-The queries use only plain columns, ORDER BY and LIMIT, so they run on
-PostgreSQL and on SQLite.
+The queries use only JOIN, EXISTS, COALESCE, RETURNING, ORDER BY and LIMIT, so they run on
+PostgreSQL and on SQLite. ``ADD_CONFIRMED_COLUMNS`` runs on PostgreSQL only.
 """
 
 from __future__ import annotations
@@ -454,7 +456,13 @@ def _repair_gap(
 
 
 def heal_repaired_ends(cursor: Any, car_id: int) -> int:
-    """Move each repaired end far from the next drive's start to that start; return how many."""
+    """Move each repaired end that sits too far from the next drive's start; return how many.
+
+    The next drive must start within ``KM_TOLERANCE`` of the end km. The end is too far when the
+    distance in metres exceeds ``STALE_END_M`` plus 1000 times the km difference, because the
+    odometer shows whole km, so a short real move can show as a km difference. The end then
+    takes the start's coordinates and loses its address and geofence.
+    """
     cursor.execute(
         "SELECT d.id, d.end_date, d.end_km, p.id, p.latitude, p.longitude FROM drives d"
         " JOIN positions p ON p.id = d.end_position_id"
@@ -482,7 +490,7 @@ def heal_repaired_ends(cursor: Any, car_id: int) -> int:
         if start_km is None or abs(start_km - end_km) > KM_TOLERANCE:
             continue
         distance = earth_distance((latitude, longitude), (next_latitude, next_longitude))
-        if distance <= STALE_END_M:
+        if distance <= 1000 * abs(start_km - end_km) + STALE_END_M:
             continue
         cursor.execute(
             "UPDATE positions SET latitude = %s, longitude = %s WHERE id = %s",
@@ -514,7 +522,10 @@ def repair_gaps(
     fetch_location: LocationFetcher, now: datetime,
     fetch_range: OdometerFetcher | None = None, fetch_battery: OdometerFetcher | None = None,
 ) -> list[dict[str, Any]]:
-    """Close orphan drives, then repair the car's odometer gaps; return the repairs.
+    """Close orphan drives, then repair the car's odometer gaps and heal repaired ends.
+
+    Returns the repairs. While a drive is live, it returns after the orphan closing, with no
+    gap repair and no heal.
 
     Without a range or battery fetcher, the moved drive ends and new positions get NULL there.
     """
