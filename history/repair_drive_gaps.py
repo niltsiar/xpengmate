@@ -15,10 +15,17 @@ every few minutes, until the export import confirms them in the repair row
 (``confirmed_start_at``, ``confirmed_end_at``). A moved drive end and each new
 position take the range and battery level in effect at their date from the
 optional HA sensors, else NULL; the old value of a moved end describes another
-moment. A moved edge loses its address until the next backfill. After a repair, the
+moment. A moved edge loses its address until the next backfill. Each repair is a row in
+``xpengmate_drive_repairs``, so a rerun finds nothing new.
+
+HA's tracker repeats its last fix while the car sends no data, so a repaired end can sit
+where the drive started. Every pass compares each end position that an ``inserted`` or
+``extended_end`` repair wrote with the start of the next drive. When that drive starts
+within ``KM_TOLERANCE`` of the end km and more than ``STALE_END_M`` away, the end takes
+its coordinates and loses its address and geofence. After a repair or such a heal, the
 transaction also fills every closed drive edge and charge of the car that has no geofence,
 and each fenced charge without a cost, in a savepoint: a failed fill rolls back only
-itself. Each repair is a row in ``xpengmate_drive_repairs``, so a rerun finds nothing new.
+itself.
 
 Open drives with a later drive or charging process are closed first, from their
 positions, like the app's ``close_drive``. A car with a live drive is skipped.
@@ -43,7 +50,7 @@ from urllib.parse import quote, urlencode
 
 import psycopg
 
-from backfill_teslamate import fill_geofences_and_costs
+from backfill_teslamate import earth_distance, fill_geofences_and_costs
 from close_orphan_charges import duration_min
 
 _LOGGER = logging.getLogger("xpengmate.history.repair_drive_gaps")
@@ -56,8 +63,10 @@ LEAD_SPEED_KMH = 90
 MAX_SPEED_KMH = 250
 KM_TOLERANCE = 0.5
 PRECISE_LOWER_KM = 1.0
+STALE_END_M = 250
 
 GAP_KINDS = ("inserted", "extended_start", "extended_end")
+END_KINDS = ("inserted", "extended_end")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS xpengmate_drive_repairs (
@@ -444,6 +453,53 @@ def _repair_gap(
             "estimated": True, **repair}
 
 
+def heal_repaired_ends(cursor: Any, car_id: int) -> int:
+    """Move each repaired end far from the next drive's start to that start; return how many."""
+    cursor.execute(
+        "SELECT d.id, d.end_date, d.end_km, p.id, p.latitude, p.longitude FROM drives d"
+        " JOIN positions p ON p.id = d.end_position_id"
+        " WHERE d.car_id = %s AND d.end_date IS NOT NULL AND d.end_km IS NOT NULL"
+        " AND EXISTS (SELECT 1 FROM xpengmate_drive_repairs r WHERE r.drive_id = d.id"
+        f" AND r.kind IN ({', '.join(['%s'] * len(END_KINDS))})"
+        # The export import moves a repair's position to the confirmed time.
+        " AND p.date = COALESCE(r.confirmed_end_at, r.end_at))"
+        " ORDER BY d.start_date",
+        (car_id, *END_KINDS),
+    )
+    healed = 0
+    for drive_id, end_date, end_km, position_id, latitude, longitude in cursor.fetchall():
+        cursor.execute(
+            "SELECT d.id, d.start_km, p.latitude, p.longitude FROM drives d"
+            " JOIN positions p ON p.id = d.start_position_id"
+            " WHERE d.car_id = %s AND d.id <> %s AND d.start_date >= %s"
+            " ORDER BY d.start_date LIMIT 1",
+            (car_id, drive_id, end_date),
+        )
+        following = cursor.fetchone()
+        if following is None:
+            continue
+        next_id, start_km, next_latitude, next_longitude = following
+        if start_km is None or abs(start_km - end_km) > KM_TOLERANCE:
+            continue
+        distance = earth_distance((latitude, longitude), (next_latitude, next_longitude))
+        if distance <= STALE_END_M:
+            continue
+        cursor.execute(
+            "UPDATE positions SET latitude = %s, longitude = %s WHERE id = %s",
+            (next_latitude, next_longitude, position_id),
+        )
+        cursor.execute(
+            "UPDATE drives SET end_address_id = NULL, end_geofence_id = NULL WHERE id = %s",
+            (drive_id,),
+        )
+        _LOGGER.info(
+            "healed end of drive %s of car %s from the start of drive %s: %.0f m apart",
+            drive_id, car_id, next_id, distance,
+        )
+        healed += 1
+    return healed
+
+
 def _fill_geofences_and_costs(cursor: Any, car_id: int) -> None:
     """Run the fill in a savepoint, so an error rolls back only the fill."""
     try:
@@ -541,7 +597,8 @@ def repair_gaps(
         "drive gap repair for car %s: %d episodes, %.1f km in recorded drives, %.1f km repaired",
         car_id, len(episodes), covered_km, repaired_km,
     )
-    if repairs:
+    healed = heal_repaired_ends(cursor, car_id)
+    if repairs or healed:
         _fill_geofences_and_costs(cursor, car_id)
     return repairs
 
@@ -620,6 +677,8 @@ def run(dsn: str, settings: dict[str, str], vin: str, dry_run: bool = False) -> 
     with psycopg.connect(dsn) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", (DRIVES_LOCK_KEY,))
+            cursor.execute(SCHEMA)
+            cursor.execute(ADD_CONFIRMED_COLUMNS)
             # After the lock, which can wait for a whole export import.
             now = datetime.now(timezone.utc).replace(tzinfo=None)
             car_id = find_car(cursor, vin)

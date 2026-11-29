@@ -475,6 +475,110 @@ class RepairDriveGapsTest(unittest.TestCase):
         repairs = self.parked_stop(at(11, 20, 16, 30))
         self.assertEqual([r["start_at"] for r in repairs], [at(11, 20, 16, 0, 552)])
 
+    def stale_trip(self):
+        """The trip inserted while the tracker repeats the fix from before it; returns the drive."""
+        self.drive(*PREVIOUS_DRIVE)
+        churn = [(moment, 12.0, 34.0) for moment in
+                 (at(11, 14), at(11, 16, 50), at(11, 17), at(11, 17, 10), at(11, 17, 17))]
+        repairs = self.repair(TRIP, churn, now=at(11, 18, 5))
+        self.assertEqual([r["kind"] for r in repairs], ["inserted"])
+        return self.row("drives", repairs[0]["drive_id"])
+
+    def next_drive(self, start_km, latitude, longitude):
+        self.drive(10, at(11, 19), at(11, 19, 30), start_km, start_km + 10)
+        self.db.execute(
+            "INSERT INTO positions (id, car_id, drive_id, date, latitude, longitude, odometer)"
+            " VALUES (100, 1, 10, ?, ?, ?, ?)",
+            (at(11, 19), latitude, longitude, start_km),
+        )
+        self.db.execute("UPDATE drives SET start_position_id = 100 WHERE id = 10")
+
+    def end_of(self, drive_id):
+        drive = self.row("drives", drive_id)
+        end = self.row("positions", drive["end_position_id"])
+        return (end["id"], end["latitude"], end["longitude"],
+                drive["end_address_id"], drive["end_geofence_id"])
+
+    def test_stale_repaired_end_takes_the_next_drive_start_and_its_geofence(self):
+        self.db.execute(
+            "INSERT INTO geofences (id, latitude, longitude, radius) VALUES"
+            " (1, 12.0, 34.0, 50), (2, 12.2, 34.3, 50)"
+        )
+        drive = self.stale_trip()
+        self.db.execute("UPDATE drives SET end_address_id = 5 WHERE id = ?", (drive["id"],))
+        self.assertEqual(self.end_of(drive["id"])[1:], (12.0, 34.0, 5, 1))
+        self.next_drive(10520.2, 12.2, 34.3)
+        self.assertEqual(self.repair(TRIP, now=at(11, 20)), [])
+        self.assertEqual(
+            self.end_of(drive["id"]), (drive["end_position_id"], 12.2, 34.3, None, 2)
+        )
+
+    def test_repaired_end_without_a_next_drive_stays(self):
+        drive = self.stale_trip()
+        before = self.end_of(drive["id"])
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"]), before)
+
+    def test_repaired_end_within_250_m_of_the_next_start_stays(self):
+        drive = self.stale_trip()
+        before = self.end_of(drive["id"])
+        self.next_drive(10520.2, 12.002, 34.0)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"]), before)
+
+    def test_repaired_end_with_km_missing_before_the_next_start_stays(self):
+        drive = self.stale_trip()
+        before = self.end_of(drive["id"])
+        self.next_drive(10521.0, 12.2, 34.3)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"]), before)
+
+    def test_live_end_position_of_an_extended_end_without_a_location_stays(self):
+        self.drive(1, at(11, 16), at(11, 16, 30), 10480.0, 10500.003)
+        self.db.execute(
+            "INSERT INTO positions (id, car_id, drive_id, date, latitude, longitude, odometer)"
+            " VALUES (50, 1, 1, ?, 12.0, 34.0, 10500.003)",
+            (at(11, 16, 30),),
+        )
+        self.db.execute("UPDATE drives SET end_position_id = 50 WHERE id = 1")
+        records = [
+            (at(11, 15), "10480"),
+            *steps(at(11, 16), 10480, at(11, 16, 30), 10500),
+            (at(11, 16, 35), "10502"),
+            (at(11, 16, 40), "10505"),
+        ]
+        repairs = self.repair(records, now=at(11, 18))
+        self.assertEqual([(r["kind"], r["drive_id"]) for r in repairs], [("extended_end", 1)])
+        self.next_drive(10505.2, 12.2, 34.3)
+        self.repair(records, now=at(11, 20))
+        self.assertEqual(self.end_of(1)[:3], (50, 12.0, 34.0))
+
+    def test_repaired_end_moved_to_the_confirmed_time_is_healed(self):
+        drive = self.stale_trip()
+        confirmed = at(11, 17, 20)
+        self.db.execute("UPDATE positions SET date = ? WHERE id = ?", (confirmed, drive["end_position_id"]))
+        self.db.execute("UPDATE drives SET end_date = ? WHERE id = ?", (confirmed, drive["id"]))
+        self.db.execute("UPDATE xpengmate_drive_repairs SET confirmed_end_at = ?", (confirmed,))
+        self.next_drive(10520.2, 12.2, 34.3)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"])[1:3], (12.2, 34.3))
+
+    def test_second_pass_after_a_heal_changes_nothing(self):
+        drive = self.stale_trip()
+        self.next_drive(10520.2, 12.2, 34.3)
+        self.repair(TRIP, now=at(11, 20))
+        self.assertEqual(self.end_of(drive["id"])[1:3], (12.2, 34.3))
+        snapshot = [self.db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+                    for table in ("drives", "positions")]
+        with mock.patch.object(repairer, "fill_geofences_and_costs") as fill:
+            self.repair(TRIP, now=at(11, 21))
+        fill.assert_not_called()
+        self.assertEqual(
+            [self.db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+             for table in ("drives", "positions")],
+            snapshot,
+        )
+
 
 class HomeAssistantPayloadTest(unittest.TestCase):
     def test_history_payloads_become_naive_utc_records(self):
