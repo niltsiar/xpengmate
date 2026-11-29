@@ -683,13 +683,16 @@ def find_car(cursor: Any, vin: str) -> int | None:
 
 
 def run(dsn: str, settings: dict[str, str], vin: str, dry_run: bool = False) -> list[dict[str, Any]]:
-    """One repair pass in one transaction; a dry run rolls it back."""
+    """One repair pass under the drives lock; its repairs are one transaction that a dry run rolls back."""
     fetch_odometer, fetch_location, fetch_range, fetch_battery = ha_fetchers(settings)
     with psycopg.connect(dsn) as connection:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(%s)", (DRIVES_LOCK_KEY,))
+            # A session lock outlasts the commit; closing the connection releases it.
+            cursor.execute("SELECT pg_advisory_lock(%s)", (DRIVES_LOCK_KEY,))
             cursor.execute(SCHEMA)
             cursor.execute(ADD_CONFIRMED_COLUMNS)
+            # The ALTER holds its table lock until the commit; the HA fetches below are slow.
+            connection.commit()
             # After the lock, which can wait for a whole export import.
             now = datetime.now(timezone.utc).replace(tzinfo=None)
             car_id = find_car(cursor, vin)

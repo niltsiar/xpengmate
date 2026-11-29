@@ -609,6 +609,42 @@ class RepairDriveGapsTest(unittest.TestCase):
         )
 
 
+class RunTransactionTest(unittest.TestCase):
+    def test_schema_is_committed_with_the_lock_held_before_the_ha_fetches(self):
+        events = []
+
+        class Cursor:
+            def execute(self, sql, params=()):
+                events.append(" ".join(sql.split()[:2]).split("(")[0])
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class Connection(Cursor):
+            def cursor(self):
+                return Cursor()
+
+            def commit(self):
+                events.append("COMMIT")
+
+        def repair_gaps(*args):
+            events.append("REPAIR")
+            return []
+
+        with mock.patch.object(repairer.psycopg, "connect", return_value=Connection()), \
+                mock.patch.object(repairer, "ha_fetchers", return_value=(None,) * 4), \
+                mock.patch.object(repairer, "find_car", return_value=1), \
+                mock.patch.object(repairer, "repair_gaps", repair_gaps):
+            repairer.run("dsn", {}, "")
+        self.assertEqual(
+            events,
+            ["SELECT pg_advisory_lock", "CREATE TABLE", "ALTER TABLE", "COMMIT", "REPAIR"],
+        )
+
+
 class HomeAssistantPayloadTest(unittest.TestCase):
     def test_history_payloads_become_naive_utc_records(self):
         odometer = [[
