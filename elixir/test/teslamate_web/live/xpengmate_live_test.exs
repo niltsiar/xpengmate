@@ -5,14 +5,23 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
 
   alias TeslaMate.XpengMate.Client
 
-  defp client_mock(dataact_status) do
+  defp client_mock(dataact_status, exports_status \\ %{"running" => false, "imports" => []}) do
     {Client, [],
      [
        engine_status: fn -> {:error, "service unreachable"} end,
        history_status: fn -> {:error, "service unreachable"} end,
-       exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+       exports_status: fn -> {:ok, exports_status} end,
        dataact_status: fn -> dataact_status end
      ]}
+  end
+
+  defp backlog(count, covered_until) do
+    %{
+      "running" => false,
+      "imports" => [],
+      "drives_without_export" => count,
+      "export_covered_until" => covered_until
+    }
   end
 
   defp find(html, selector), do: html |> Floki.parse_document!() |> Floki.find(selector)
@@ -97,6 +106,25 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
 
         render_click(view, "refresh")
         assert refresh_timer(view) == timer
+      end
+    end
+  end
+
+  describe "drives without export data" do
+    test "shows how many drives wait for an export, also without dataact", %{conn: conn} do
+      with_mocks [client_mock({:error, :not_configured}, backlog(3, 1_772_870_400))] do
+        assert {:ok, _view, html} = live(conn, "/xpengmate")
+
+        text = html |> find("#drives-without-export") |> Floki.text()
+        assert text =~ "3 drives without export data (exports cover until 2026-03-07 08:00)"
+      end
+    end
+
+    test "shows no line when the count is unknown", %{conn: conn} do
+      with_mocks [client_mock({:error, :not_configured}, backlog(nil, nil))] do
+        assert {:ok, _view, html} = live(conn, "/xpengmate")
+
+        assert find(html, "#drives-without-export") == []
       end
     end
   end

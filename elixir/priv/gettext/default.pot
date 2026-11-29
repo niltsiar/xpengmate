@@ -957,3 +957,10 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Sign in failed, see the logs for details"
 msgstr ""
+
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:651
+#, elixir-autogen, elixir-format
+msgid "%{count} drive without export data (exports cover until %{date})"
+msgid_plural "%{count} drives without export data (exports cover until %{date})"
+msgstr[0] ""
+msgstr[1] ""

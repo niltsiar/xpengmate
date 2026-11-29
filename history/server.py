@@ -202,6 +202,45 @@ async def source_freshness(session: "aiohttp.ClientSession", config: dict[str, A
         return {"mode": config.get("mode") or "unconfigured", "error": str(exc)}
 
 
+def export_backlog(cursor: Any, vin: str) -> tuple[int | None, int | None]:
+    """Drives that wait for an export, and the newest imported ``timer_end`` of the VIN.
+
+    A waiting drive is a closed drive of the VIN's car with no export energy that starts
+    after the first imported window and lies inside none of them. The count is None when
+    the VIN has no import or no car; the end is None without an import.
+    """
+    cursor.execute(
+        "SELECT timer_start, timer_end FROM xpengmate_export_imports"
+        " WHERE vin = %s AND timer_start IS NOT NULL AND timer_end IS NOT NULL",
+        (vin,),
+    )
+    timers = cursor.fetchall()
+    if not timers:
+        return None, None
+    covered_until = max(end for _start, end in timers)
+    car_id = repair_drive_gaps.find_car(cursor, vin)
+    if car_id is None:
+        return None, covered_until
+    # Drives hold naive UTC and the session time zone is not UTC, so compare here, not in SQL.
+    windows = [
+        tuple(datetime.fromtimestamp(epoch, timezone.utc).replace(tzinfo=None) for epoch in timer)
+        for timer in timers
+    ]
+    cursor.execute(
+        "SELECT d.start_date, d.end_date FROM drives d"
+        " LEFT JOIN xpengmate_drive_energy e ON e.drive_id = d.id"
+        " WHERE d.car_id = %s AND d.end_date IS NOT NULL AND e.drive_id IS NULL"
+        " AND d.start_date >= %s",
+        (car_id, min(start for start, _end in windows)),
+    )
+    waiting = sum(
+        1
+        for start, end in cursor.fetchall()
+        if not any(low <= start and end <= high for low, high in windows)
+    )
+    return waiting, covered_until
+
+
 def _lag_days(newest: str | None) -> float | None:
     if not newest:
         return None
@@ -388,11 +427,15 @@ class HistoryService:
     # -- export zips ------------------------------------------
 
     async def handle_exports_status(self, request: "web.Request") -> "web.Response":
-        imports: list[dict[str, Any]] = []
+        exports: dict[str, Any] = {
+            "imports": [], "drives_without_export": None, "export_covered_until": None,
+        }
         error = None
         if DATABASE_URL:
             try:
-                imports = await asyncio.to_thread(self._list_imports)
+                exports = await asyncio.to_thread(
+                    self._read_exports, str(self.settings.get("vin") or "")
+                )
             except Exception as exc:  # noqa: BLE001
                 error = str(exc)
         payload: dict[str, Any] = {
@@ -401,14 +444,14 @@ class HistoryService:
             "busy": self._busy_reason() is not None,
             "vin_set": bool(self.settings.get("vin")),
             "last_run": read_json(EXPORT_LAST_RUN),
-            "imports": imports,
+            **exports,
             "upload_dir": EXPORT_UPLOAD_DIR,
         }
         if error:
             payload["error"] = error
         return web.json_response(payload)
 
-    def _list_imports(self) -> list[dict[str, Any]]:
+    def _read_exports(self, vin: str) -> dict[str, Any]:
         with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -421,7 +464,8 @@ class HistoryService:
                     """
                 )
                 rows = cursor.fetchall()
-        return [
+                drives_without_export, export_covered_until = export_backlog(cursor, vin)
+        imports = [
             {
                 "filename": row[0],
                 "vin": row[1],
@@ -435,6 +479,11 @@ class HistoryService:
             }
             for row in rows
         ]
+        return {
+            "imports": imports,
+            "drives_without_export": drives_without_export,
+            "export_covered_until": export_covered_until,
+        }
 
     async def handle_export_upload(self, request: "web.Request") -> "web.Response":
         if not self.settings.get("vin"):

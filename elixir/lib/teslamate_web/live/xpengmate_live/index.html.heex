@@ -646,6 +646,16 @@
             <%= if exports["running"] do %>
               <p class="has-text-info has-text-weight-semibold">{gettext("import running…")}</p>
             <% end %>
+            <%= if is_integer(exports["drives_without_export"]) and exports["drives_without_export"] > 0 do %>
+              <p id="drives-without-export" class="is-size-7 mb-4">
+                {ngettext(
+                  "%{count} drive without export data (exports cover until %{date})",
+                  "%{count} drives without export data (exports cover until %{date})",
+                  exports["drives_without_export"],
+                  date: epoch_text(exports["export_covered_until"])
+                )}
+              </p>
+            <% end %>
 
             <script>
               (() => {

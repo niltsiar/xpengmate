@@ -1,8 +1,10 @@
 import asyncio
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -10,6 +12,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
+from test_repair_drive_gaps import _PsycopgStyleCursor
 
 
 def _stored() -> list[str]:
@@ -291,6 +294,73 @@ class ExportsStatusVinTest(_ServerCase):
         self.assertIs((await (await self.client.get("/exports")).json())["vin_set"], False)
         await self.client.put("/config", json={"vin": "TESTVIN0000000001"})
         self.assertIs((await (await self.client.get("/exports")).json())["vin_set"], True)
+
+
+class ExportsBacklogFieldsTest(_ServerCase):
+    async def test_exports_status_without_a_database_has_null_backlog_fields(self):
+        payload = await (await self.client.get("/exports")).json()
+        self.assertEqual(
+            (payload["drives_without_export"], payload["export_covered_until"]), (None, None)
+        )
+
+
+def _epoch(day: int, hour: int, minute: int = 0) -> int:
+    return int(datetime(2026, 3, day, hour, minute, tzinfo=timezone.utc).timestamp())
+
+
+class ExportBacklogTest(unittest.TestCase):
+    VIN = "TESTVIN0000000001"
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT);
+            CREATE TABLE drives (
+                id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP);
+            CREATE TABLE xpengmate_drive_energy (drive_id INTEGER PRIMARY KEY);
+            CREATE TABLE xpengmate_export_imports (
+                filename TEXT PRIMARY KEY, vin TEXT, timer_start INTEGER, timer_end INTEGER);
+            INSERT INTO cars VALUES (1, 'TESTVIN0000000001'), (2, 'TESTVIN0000000002');
+            """
+        )
+        self.cursor = _PsycopgStyleCursor(self.db.cursor())
+
+    def imported(self, filename, vin, start, end):
+        self.db.execute(
+            "INSERT INTO xpengmate_export_imports VALUES (?, ?, ?, ?)", (filename, vin, start, end)
+        )
+
+    def drive(self, drive_id, start, end, car_id=1):
+        self.db.execute("INSERT INTO drives VALUES (?, ?, ?, ?)", (drive_id, car_id, start, end))
+
+    def test_counts_closed_drives_outside_every_window_since_the_first_export(self):
+        self.imported("a.zip", self.VIN, _epoch(2, 8), _epoch(4, 8))
+        self.imported("b.zip", self.VIN, _epoch(6, 8), _epoch(7, 8))
+        self.imported("other.zip", "TESTVIN0000000002", _epoch(1, 8), _epoch(9, 8))
+        for drive_id, start, end in (
+            (1, datetime(2026, 3, 1, 10), datetime(2026, 3, 1, 11)),  # before the first export
+            (2, datetime(2026, 3, 3, 10), datetime(2026, 3, 3, 11)),  # inside a.zip
+            (3, datetime(2026, 3, 4, 7, 30), datetime(2026, 3, 4, 8, 30)),  # runs past a.zip
+            (4, datetime(2026, 3, 5, 10), datetime(2026, 3, 5, 11)),  # between the exports
+            (5, datetime(2026, 3, 6, 10), datetime(2026, 3, 6, 11)),  # inside b.zip
+            (6, datetime(2026, 3, 8, 10), datetime(2026, 3, 8, 11)),  # after b.zip
+            (7, datetime(2026, 3, 8, 12), datetime(2026, 3, 8, 13)),  # after, with energy
+            (8, datetime(2026, 3, 8, 14), None),  # open
+        ):
+            self.drive(drive_id, start, end)
+        self.drive(9, datetime(2026, 3, 8, 10), datetime(2026, 3, 8, 11), car_id=2)
+        self.db.execute("INSERT INTO xpengmate_drive_energy VALUES (7)")
+        self.assertEqual(server.export_backlog(self.cursor, self.VIN), (3, _epoch(7, 8)))
+
+    def test_backlog_is_null_without_an_import_or_a_car_for_the_vin(self):
+        self.imported("other.zip", "TESTVIN0000000002", _epoch(1, 8), _epoch(9, 8))
+        self.drive(1, datetime(2026, 3, 8, 10), datetime(2026, 3, 8, 11))
+        self.assertEqual(server.export_backlog(self.cursor, self.VIN), (None, None))
+        self.imported("unknown.zip", "TESTVIN0000000003", _epoch(1, 8), _epoch(2, 8))
+        self.assertEqual(
+            server.export_backlog(self.cursor, "TESTVIN0000000003"), (None, _epoch(2, 8))
+        )
 
 
 class ExportsBusyTest(_ServerCase):
