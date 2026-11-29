@@ -206,7 +206,7 @@ def export_backlog(cursor: Any, vin: str) -> tuple[int | None, int | None]:
     """Drives that wait for an export, and the newest imported ``timer_end`` of the VIN.
 
     A waiting drive is a closed drive of the VIN's car with no export energy that starts
-    after the first imported window and lies inside none of them. The count is None when
+    at or after the first imported window and lies inside none of them. The count is None when
     the VIN has no import or no car; the end is None without an import.
     """
     cursor.execute(
@@ -221,7 +221,7 @@ def export_backlog(cursor: Any, vin: str) -> tuple[int | None, int | None]:
     car_id = repair_drive_gaps.find_car(cursor, vin)
     if car_id is None:
         return None, covered_until
-    # Drives hold naive UTC and the session time zone is not UTC, so compare here, not in SQL.
+    # Drives hold naive UTC; convert the epochs here so the session time zone cannot shift them.
     windows = [
         tuple(datetime.fromtimestamp(epoch, timezone.utc).replace(tzinfo=None) for epoch in timer)
         for timer in timers
@@ -464,7 +464,11 @@ class HistoryService:
                     """
                 )
                 rows = cursor.fetchall()
-                drives_without_export, export_covered_until = export_backlog(cursor, vin)
+                try:
+                    drives_without_export, export_covered_until = export_backlog(cursor, vin)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("export backlog count failed", exc_info=True)
+                    drives_without_export = export_covered_until = None
         imports = [
             {
                 "filename": row[0],

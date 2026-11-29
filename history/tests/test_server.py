@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import sqlite3
@@ -361,6 +362,90 @@ class ExportBacklogTest(unittest.TestCase):
         self.assertEqual(
             server.export_backlog(self.cursor, "TESTVIN0000000003"), (None, _epoch(2, 8))
         )
+
+
+class _SqliteConnection:
+    """Stands in for ``psycopg.connect`` over one SQLite database."""
+
+    def __init__(self, db):
+        self._db = db
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    @contextlib.contextmanager
+    def cursor(self):
+        yield _PsycopgStyleCursor(self._db.cursor())
+
+
+class ExportsListWithBacklogTest(_ServerCase):
+    env = {"XPENG_VIN": "TESTVIN0000000001"}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.db = sqlite3.connect(
+            ":memory:", detect_types=sqlite3.PARSE_DECLTYPES, check_same_thread=False
+        )
+        self.addCleanup(self.db.close)
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT);
+            CREATE TABLE drives (
+                id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP);
+            CREATE TABLE xpengmate_drive_energy (drive_id INTEGER PRIMARY KEY);
+            CREATE TABLE xpengmate_export_imports (
+                filename TEXT PRIMARY KEY, vin TEXT, timer_start INTEGER, timer_end INTEGER,
+                samples INTEGER, drives INTEGER, charges INTEGER, tyre_hours INTEGER,
+                imported_at TIMESTAMP);
+            INSERT INTO cars VALUES (1, 'TESTVIN0000000001'), (2, 'TESTVIN0000000002');
+            """
+        )
+        for name, vin, start, end in (
+            ("a.zip", "TESTVIN0000000001", _epoch(2, 8), _epoch(4, 8)),
+            ("b.zip", "TESTVIN0000000002", _epoch(2, 8), _epoch(6, 8)),
+        ):
+            self.db.execute(
+                "INSERT INTO xpengmate_export_imports VALUES (?, ?, ?, ?, 1, 1, 0, 0, ?)",
+                (name, vin, start, end, datetime(2026, 3, 9, 12)),
+            )
+        for drive_id, car_id, day in ((1, 1, 5), (2, 1, 6), (3, 1, 3), (4, 2, 5), (5, 2, 7)):
+            self.db.execute(
+                "INSERT INTO drives VALUES (?, ?, ?, ?)",
+                (drive_id, car_id, datetime(2026, 3, day, 10), datetime(2026, 3, day, 11)),
+            )
+        for patcher in (
+            mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
+            mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(self.db)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def test_each_vin_gets_the_backlog_of_its_own_car(self):
+        payload = await (await self.client.get("/exports")).json()
+        self.assertEqual(
+            (payload["drives_without_export"], payload["export_covered_until"]),
+            (2, _epoch(4, 8)),
+        )
+        self.assertEqual(sorted(row["filename"] for row in payload["imports"]), ["a.zip", "b.zip"])
+        await self.client.put("/config", json={"vin": "TESTVIN0000000002"})
+        payload = await (await self.client.get("/exports")).json()
+        self.assertEqual(
+            (payload["drives_without_export"], payload["export_covered_until"]),
+            (1, _epoch(6, 8)),
+        )
+
+    async def test_a_failing_count_keeps_the_imports_list(self):
+        self.db.execute("DROP TABLE xpengmate_drive_energy")
+        with self.assertLogs("xpengmate.history.server", "WARNING"):
+            payload = await (await self.client.get("/exports")).json()
+        self.assertEqual(sorted(row["filename"] for row in payload["imports"]), ["a.zip", "b.zip"])
+        self.assertEqual(
+            (payload["drives_without_export"], payload["export_covered_until"]), (None, None)
+        )
+        self.assertNotIn("error", payload)
 
 
 class ExportsBusyTest(_ServerCase):
