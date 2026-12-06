@@ -499,6 +499,30 @@ class OrphanCloserLoopTest(_ServerCase):
         close.assert_not_called()
 
 
+class DeriveEfficiencyLoopTest(unittest.TestCase):
+    def split(self, usable):
+        connection = mock.MagicMock()
+        settings = {"vin": "TESTVIN0000000001", "usable_battery_kwh": usable}
+        with (
+            mock.patch.object(
+                server.HistoryService, "settings", new_callable=mock.PropertyMock, return_value=settings
+            ),
+            mock.patch.object(server.split_charge_energy, "run"),
+            mock.patch.object(server.split_charge_energy, "find_car", return_value=7),
+            mock.patch.object(server.backfill_teslamate, "derive_efficiency", return_value=0.2) as derive,
+        ):
+            server.HistoryService()._split_charge_energy(connection)
+        return derive, connection.cursor.return_value.__enter__.return_value
+
+    def test_derives_for_the_car_of_the_vin_with_the_configured_capacity(self):
+        derive, cursor = self.split("87.5")
+        derive.assert_called_once_with(cursor, 7, 87.5)
+
+    def test_does_not_derive_without_a_usable_capacity(self):
+        derive, _ = self.split("")
+        derive.assert_not_called()
+
+
 class SeedFromEnvTest(unittest.TestCase):
     def test_env_fills_only_missing_values_and_keeps_the_stored_config(self):
         stored = {"vin": "TESTVIN0000000002"}
