@@ -1189,7 +1189,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "This is the Derived Rated Efficiency that XpengMate calculates based on battery charges. \nThis information can be seen in more detail on the \"Efficiency\" dashboard.",
+      "description": "This is the efficiency factor XpengMate uses to turn range into energy. When a usable capacity is set, the history service derives it from the observed range and SoC of the positions, and TeslaMate does not change it. Without a usable capacity, TeslaMate derives it from battery charges.\nThis information can be seen in more detail on the \"Efficiency\" dashboard.",
       "fieldConfig": {
         "defaults": {
           "color": {

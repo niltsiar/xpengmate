@@ -15,10 +15,13 @@ same drives and charges more than once. This command:
    existing drive holds is skipped too, even when the recorded times differ;
 4. attaches the export's SoC/odometer/range to existing GPS positions, the
    pack power to drive positions, the hourly tyre pressures to the nearest
-   position, and energy used and recovered to each drive (`export_enrich`);
+   position, and energy used, energy recovered, SoC and coverage to each drive
+   (`export_enrich`);
 5. records each imported file by content hash, so re-uploading the same file
    inserts nothing twice (the zip is parsed, reconciled and enriched again) and
-   the settings page can list what has been imported.
+   the settings page can list what has been imported. The record also holds the
+   version of the energy rules (`export_enrich.ENERGY_RULES`) the zip was enriched
+   with, so a zip imported under older rules is enriched again once.
 
 Deliberately absent: positions. The export has no coordinates, and inventing
 them is worse than leaving the maps empty.
