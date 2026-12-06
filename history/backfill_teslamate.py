@@ -452,8 +452,8 @@ class Backfill:
     def fill_charge_ranges_from_soc(self) -> None:
         """Last resort for a charging session with no position inside it.
 
-        Convert its battery levels with the derived full range; the capacity
-        panel only needs a plausible start/end rated radius, and a session that
+        Convert its battery levels with the derived full range; the charge
+        panels only need a plausible start/end rated range, and a session that
         is otherwise invisible is worse than an estimated one.
         """
         with self.conn.cursor() as cur:

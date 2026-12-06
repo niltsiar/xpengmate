@@ -248,7 +248,10 @@ normal workflow. The app parses the three 1 Hz datasets and merges windows:
   the zip is still read and enriched again;
 * each imported file stores the version of the energy rules it was enriched
   with. A zip imported under older rules is enriched again once, by the next
-  sync or upload, so its drives get the stored SoC and coverage.
+  sync or upload, so its drives get the stored SoC and coverage. This applies
+  only to zips in the upload directory (`HISTORY_EXPORT_DIR`). A zip imported
+  with `export_import.py` from another directory is not enriched again; import
+  it again to enrich it.
 
 Deliberately **not** imported: positions. The export has no coordinates, and the
 importer will not invent them. A zero-row result is normal when the windows are
@@ -297,7 +300,7 @@ Without `XPENGMATE_DATAACT_URL` the section is hidden.
 `history/backfill_teslamate.py` (run inside the history container) completes the
 columns TeslaMate normally derives live: drive/charge rated ranges (from the
 exports, positions or SoC), `charger_phases` so AC/DC is not "everything DC",
-rated range on charge samples (battery capacity/cycles), `cars.efficiency`
+rated range on charge samples (Battery Health ranges), `cars.efficiency`
 (only when the usable capacity is set; see [Energy sources](#energy-sources)),
 `positions.drive_id`, and start/end/charge addresses via Nominatim (cached, 1
 req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
@@ -305,9 +308,6 @@ req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
 ```bash
 docker exec xpengmate_history_1 python backfill_teslamate.py
 ```
-
-It also clamps ranges to the pack's physical full range at each SoC, so the
-energy, battery-health and capacity panels stay consistent.
 
 ## Outside temperature
 
@@ -334,6 +334,10 @@ efficiency factor misreads the consumption. The WLTP, CLTC and NEDC range types
 are linear, so the `range` source works with them. The `measured` and `soc`
 sources do not depend on the range type.
 
+**Coverage** is the share of the drive duration that the export covers. A drive
+gets measured energy at a coverage of 90% or more. The battery capacity of
+Battery Health uses only measured drives with a coverage of 98% or more.
+
 **Usable capacity.** Set `XPENG_USABLE_BATTERY_KWH` in `.env`, or the *Usable
 battery (kWh)* field of the history card on `/xpengmate`. The default is 87.5
 kWh, the usable capacity of the XPENG G6 (a 91 kWh gross pack with a 3.5 kWh
@@ -351,7 +355,8 @@ usable capacity, TeslaMate derives the factor from the charges.
 
 **Installs without the history service**, such as the Nix module, have no
 `xpengmate_battery` row and no measured energy. The `range` source is the only
-one there, and TeslaMate derives the efficiency factor.
+one there, and TeslaMate derives the efficiency factor. Battery Health then
+takes "Usable (now)" from the charges.
 
 ## Dashboards
 
@@ -374,10 +379,14 @@ TeslaMate's dashboards, rebranded and extended:
   *Custom Battery Capacity (kWh) when new* box holds a value above 0 (default
   0). Without the setting and without that value, it is the median of charge
   energy added / SoC rise. "Usable (now)" is the discharge-side capacity: the
-  measured drive energy per 100% SoC drop, over the latest 100 export drives with
-  a SoC drop of at least 5% and a coverage of at least 98%. One such drive is
-  enough for a value. Without one, the panel shows no value, so it needs an
-  uploaded export. It does not use the range estimate of the car.
+  measured drive energy per 100% SoC drop, over the latest 100 measured drives
+  with a SoC drop of at least 5% and a coverage of at least 98%. One such drive
+  is enough for a value. Without one, and only when the usable capacity is not
+  set, it is the charge energy added per 100% SoC rise over the latest 100
+  charges with a rise of at least 5%. With the usable capacity set, the history
+  service calculates the charge energy from the SoC rise, so the charges cannot
+  give the capacity, and the panel shows no value until an uploaded export
+  gives a measured drive. It does not use the range estimate of the car.
 * **Vampire Drain** reads the parked energy as SoC drop x usable capacity. It
   falls back to range drop x efficiency factor when the usable capacity is not
   set.

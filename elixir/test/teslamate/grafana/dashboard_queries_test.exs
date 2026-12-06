@@ -1,6 +1,8 @@
 defmodule TeslaMate.Grafana.DashboardQueriesTest do
   use TeslaMate.DataCase, async: true
 
+  alias TeslaMate.Log
+
   @dashboard_directory Path.expand("../../../../grafana/dashboards", __DIR__)
   @query_keys ~w(definition query rawSql)
 
@@ -189,6 +191,97 @@ defmodule TeslaMate.Grafana.DashboardQueriesTest do
       end
 
     assert failures == []
+  end
+
+  test "net consumption and the measured capacity come from the drive energy" do
+    car = car_fixture()
+    Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [car.id])
+    drive_fixture(car, 44, {9.3, 0.5})
+
+    [[consumption]] = run_panel_target(car, "efficiency.json", "Ø Consumption (net)")
+    aux = run_aux(car)
+
+    assert_in_delta consumption, 20.0, 1.0e-9
+    assert_in_delta aux["CurrentCapacity"], 88.0, 1.0e-9
+    assert aux["UsableNew"] == 87.5
+  end
+
+  test "the capacity falls back to the charges only for a car without a battery row" do
+    car = car_fixture()
+    charge_fixture(car, {20, 70}, 45.0)
+
+    assert_in_delta run_aux(car)["CurrentCapacity"], 90.0, 1.0e-9
+
+    Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [car.id])
+
+    assert run_aux(car)["CurrentCapacity"] == nil
+  end
+
+  defp car_fixture do
+    {:ok, car} = Log.create_car(%{efficiency: 0.15, eid: 1, vid: 1, model: "G6", vin: "vin1"})
+    car
+  end
+
+  defp drive_fixture(car, distance, {used, recovered}) do
+    {:ok, drive} = Log.start_drive(car)
+
+    Repo.query!(
+      "UPDATE drives SET start_date = '2026-01-15 10:00:00', distance = $2 WHERE id = $1",
+      [drive.id, distance]
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO xpengmate_drive_energy
+        (drive_id, energy_used_kwh, energy_recovered_kwh, soc_start, soc_end, coverage)
+      VALUES ($1, $2, $3, 80, 70, 1.0)
+      """,
+      [drive.id, used, recovered]
+    )
+  end
+
+  defp charge_fixture(car, {start_level, end_level}, energy_added) do
+    {:ok, charge} =
+      Log.start_charging_process(car, %{date: ~U[2026-01-15 10:00:00Z], latitude: 0, longitude: 0})
+
+    Repo.query!(
+      """
+      UPDATE charging_processes
+      SET end_date = '2026-01-15 11:00:00', start_battery_level = $2, end_battery_level = $3,
+          charge_energy_added = $4
+      WHERE id = $1
+      """,
+      [charge.id, start_level, end_level, energy_added]
+    )
+  end
+
+  defp run_panel_target(car, file, title) do
+    dashboard = dashboard(file)
+
+    [sql] =
+      for p <- panels(dashboard["panels"]),
+          p["title"] == title,
+          t <- p["targets"],
+          do: t["rawSql"]
+
+    run_interpolated(sql, dashboard, car)
+  end
+
+  defp run_aux(car) do
+    dashboard = dashboard("battery-health.json")
+    [sql] = for %{"name" => "aux", "query" => sql} <- template_variables(dashboard), do: sql
+    [[json]] = run_interpolated(sql, dashboard, car)
+    Jason.decode!(json)
+  end
+
+  defp run_interpolated(sql, dashboard, car) do
+    units = @unit_variants |> hd() |> Map.put("car_id", to_string(car.id))
+    %{rows: rows} = Repo.query!(interpolate(sql, dashboard, units))
+    rows
+  end
+
+  defp dashboard(file) do
+    @dashboard_directory |> Path.join(file) |> File.read!() |> Jason.decode!()
   end
 
   defp dashboards do
