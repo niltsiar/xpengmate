@@ -18,7 +18,7 @@ empty, so the panels read zero or showed everything as DC. This backfill:
    sessions without samples one synthetic sample so the classification sticks;
 4. resolves the start/end/charge locations through Nominatim (cached in the
    ``addresses`` table) and links the drives and charges to them;
-5. derives ``cars.efficiency`` from the export range/SOC pairs;
+5. derives ``cars.efficiency`` from the observed range/SOC pairs of the positions;
 6. gives closed drive edges and charges inside a geofence that geofence, and
    fenced charges without a cost their cost, by TeslaMate's rules.
 
@@ -164,6 +164,37 @@ def _epoch(value: dt.datetime | None) -> int | None:
     if value is None:
         return None
     return int(value.replace(tzinfo=dt.timezone.utc).timestamp())
+
+
+def derive_efficiency(cursor: Any, car_id: int, usable_kwh: float) -> float | None:
+    """Set ``cars.efficiency`` to usable kWh over the median full range; return it, or None without samples.
+
+    The full range is range x 100 / SoC over the car's latest positions. Charge ranges are
+    not read: the backfill fills them from this factor. The row is written only on a change.
+    """
+    cursor.execute("SELECT preferred_range FROM settings LIMIT 1")
+    row = cursor.fetchone()
+    column = "ideal_battery_range_km" if row and row[0] == "ideal" else "rated_battery_range_km"
+    cursor.execute(
+        f"SELECT {column} * 100.0 / battery_level FROM positions"
+        f" WHERE car_id = %s AND battery_level >= 15 AND {column} IS NOT NULL"
+        " ORDER BY date DESC LIMIT 5000",
+        (car_id,),
+    )
+    samples = [float(value) for (value,) in cursor.fetchall() if 100 < value < 1200]
+    if not samples:
+        return None
+    full_range = statistics.median(samples)
+    efficiency = round(usable_kwh / full_range, 6)
+    cursor.execute("SELECT efficiency FROM cars WHERE id = %s", (car_id,))
+    row = cursor.fetchone()
+    if row is None or row[0] != efficiency:
+        cursor.execute(
+            "UPDATE cars SET efficiency = %s, updated_at = %s WHERE id = %s",
+            (efficiency, dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), car_id),
+        )
+        _LOGGER.info("cars.efficiency = %.4f kWh/km (full range %.0f km)", efficiency, full_range)
+    return efficiency
 
 
 class Backfill:
@@ -687,42 +718,6 @@ class Backfill:
             )
             self._count("charge_samples_inserted")
 
-    # -- efficiency ------------------------------------------
-
-    def derive_efficiency(self, merged: MergedExport | None) -> None:
-        samples: list[float] = []
-        if merged is not None:
-            for charge in merged.charges:
-                if charge.soc_start and charge.range_start and charge.soc_start >= 15:
-                    samples.append(charge.range_start * 100.0 / charge.soc_start)
-            for drive in merged.drives:
-                if drive.soc_start and drive.range_start and drive.soc_start >= 15:
-                    samples.append(drive.range_start * 100.0 / drive.soc_start)
-        if not samples:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT rated_battery_range_km * 100.0 / usable_battery_level
-                    FROM charges c JOIN charging_processes cp ON cp.id = c.charging_process_id
-                    WHERE cp.car_id = %s AND usable_battery_level > 15
-                    """,
-                    (self.car_id,),
-                )
-                samples = [float(row[0]) for row in cur.fetchall() if row[0]]
-        samples = [value for value in samples if 100 < value < 1200]
-        if not samples:
-            _LOGGER.warning("no range/SOC pairs to derive efficiency from")
-            return
-        full_range = statistics.median(samples)
-        efficiency = round(self.usable_kwh / full_range, 6)
-        with self.conn.cursor() as cur:
-            cur.execute(
-                "UPDATE cars SET efficiency = %s, updated_at = now() WHERE id = %s",
-                (efficiency, self.car_id),
-            )
-        self.conn.commit()
-        _LOGGER.info("cars.efficiency = %.4f kWh/km (full range %.0f km)", efficiency, full_range)
-
     # -- locations -------------------------------------------
 
     def link_positions_and_locations(self) -> None:
@@ -948,7 +943,10 @@ class Backfill:
         self.normalise_charge_samples()
         self.clamp_charge_ranges()
         self.classify_charge_type(merged)
-        self.derive_efficiency(merged)
+        with self.conn.cursor() as cur:
+            if derive_efficiency(cur, self.car_id, self.usable_kwh) is None:
+                _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
+        self.conn.commit()
         # Two passes: the first geocodes and links, the second catches any drive
         # whose address was created during that same pass but whose update did
         # not land (this is what left the Queensland drives unlinked and the

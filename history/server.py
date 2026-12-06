@@ -31,6 +31,7 @@ from typing import Any
 
 import psycopg
 
+import backfill_teslamate
 import repair_drive_gaps
 import split_charge_energy
 from close_orphan_charges import close_orphans
@@ -262,6 +263,7 @@ class HistoryService:
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
         self._usable_unset_logged = False
+        self._no_range_samples_logged = False
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -319,7 +321,20 @@ class HistoryService:
         if usable_kwh is None and not self._usable_unset_logged:
             _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
             self._usable_unset_logged = True
-        split_charge_energy.run(connection, str(settings.get("vin") or ""), usable_kwh)
+        vin = str(settings.get("vin") or "")
+        split_charge_energy.run(connection, vin, usable_kwh)
+        if usable_kwh is not None:
+            self._derive_efficiency(connection, vin, usable_kwh)
+
+    def _derive_efficiency(self, connection: Any, vin: str, usable_kwh: float) -> None:
+        with connection.cursor() as cursor:
+            car_id = split_charge_energy.find_car(cursor, vin)
+            if car_id is None:
+                return
+            derived = backfill_teslamate.derive_efficiency(cursor, car_id, usable_kwh)
+            if derived is None and not self._no_range_samples_logged:
+                _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
+                self._no_range_samples_logged = True
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:

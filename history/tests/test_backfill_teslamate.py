@@ -12,6 +12,7 @@ import backfill_teslamate as backfill
 from test_repair_drive_gaps import _PsycopgStyleCursor
 
 sqlite3.register_adapter(Decimal, str)
+sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
 
 SCHEMA = """
 CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT);
@@ -56,6 +57,93 @@ class _PsycopgStyleConnection:
 
     def rollback(self):
         self._db.rollback()
+
+
+class DeriveEfficiencyTest(unittest.TestCase):
+    OLD = "2026-03-01 00:00:00"
+    # (battery level, rated range, ideal range): full ranges 420, 437.5, 440, 450, 480 km.
+    GOOD = [
+        (100, 420.0, 462.0),
+        (80, 350.0, 385.0),
+        (50, 220.0, 242.0),
+        (40, 180.0, 198.0),
+        (20, 96.0, 105.6),
+    ]
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, efficiency REAL, updated_at TIMESTAMP);
+            CREATE TABLE settings (preferred_range TEXT);
+            CREATE TABLE positions (
+                id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
+                rated_battery_range_km REAL, ideal_battery_range_km REAL);
+            INSERT INTO settings VALUES ('rated');
+            """
+        )
+        self.db.execute("INSERT INTO cars VALUES (1, 0.5, ?)", (self.OLD,))
+        self.db.execute("INSERT INTO cars VALUES (2, 0.5, ?)", (self.OLD,))
+        for level, rated, ideal in self.GOOD:
+            self.position(1, level, rated, ideal)
+        # Ignored: SoC below 15, a full range above 1200 and below 100, no range, another car.
+        self.position(1, 10, 80.0, 88.0)
+        self.position(1, 100, 1300.0, 1300.0)
+        self.position(1, 100, 90.0, 90.0)
+        self.position(1, 100, None, None)
+        self.position(2, 100, 300.0, 300.0)
+
+    def position(self, car_id, level, rated, ideal):
+        self.db.execute(
+            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km,"
+            " ideal_battery_range_km) VALUES (?, ?, ?, ?, ?)",
+            (car_id, datetime(2026, 3, 10, 12), level, rated, ideal),
+        )
+
+    def derive(self, usable=87.5):
+        return backfill.derive_efficiency(_PsycopgStyleCursor(self.db.cursor()), 1, usable)
+
+    def car(self, car_id=1):
+        return self.db.execute(
+            "SELECT efficiency, updated_at FROM cars WHERE id = ?", (car_id,)
+        ).fetchone()
+
+    def test_the_factor_is_usable_kwh_over_the_median_full_range(self):
+        self.assertEqual(self.derive(), 0.198864)  # 87.5 / 440
+        efficiency, updated_at = self.car()
+        self.assertEqual(efficiency, 0.198864)
+        self.assertNotEqual(updated_at, self.OLD)
+        self.assertEqual(self.car(2), (0.5, self.OLD))
+
+    def test_an_ideal_preferred_range_reads_the_ideal_column(self):
+        self.db.execute("UPDATE settings SET preferred_range = 'ideal'")
+        self.assertEqual(self.derive(), 0.180785)  # 87.5 / 484
+
+    def test_charge_ranges_do_not_move_the_factor(self):
+        self.db.executescript(
+            """
+            CREATE TABLE charging_processes (
+                id INTEGER PRIMARY KEY, car_id INTEGER, start_battery_level INTEGER,
+                start_rated_range_km REAL, start_ideal_range_km REAL);
+            CREATE TABLE charges (
+                id INTEGER PRIMARY KEY, charging_process_id INTEGER, usable_battery_level INTEGER,
+                rated_battery_range_km REAL, ideal_battery_range_km REAL);
+            INSERT INTO charging_processes VALUES (1, 1, 100, 150.0, 150.0), (2, 1, 100, 150.0, 150.0);
+            INSERT INTO charges VALUES (1, 1, 100, 150.0, 150.0), (2, 1, 100, 150.0, 150.0),
+                                       (3, 2, 100, 150.0, 150.0), (4, 2, 100, 150.0, 150.0);
+            """
+        )
+        self.assertEqual(self.derive(), 0.198864)
+
+    def test_an_unchanged_factor_does_not_rewrite_the_row(self):
+        self.db.execute("UPDATE cars SET efficiency = 0.198864 WHERE id = 1")
+        self.assertEqual(self.derive(), 0.198864)
+        self.assertEqual(self.car(), (0.198864, self.OLD))
+
+    def test_without_samples_nothing_is_written_and_none_returned(self):
+        self.db.execute("UPDATE positions SET battery_level = 14")
+        self.assertIsNone(self.derive())
+        self.assertEqual(self.car(), (0.5, self.OLD))
 
 
 class BoundaryGeofenceTest(unittest.TestCase):

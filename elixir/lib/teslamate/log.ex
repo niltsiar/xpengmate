@@ -884,10 +884,19 @@ defmodule TeslaMate.Log do
     Map.put(stats, :cost, cost)
   end
 
-  defp recalculate_efficiency(car, settings, opts \\ [{5, 8}, {4, 5}, {3, 3}, {2, 2}])
-  defp recalculate_efficiency(car, _settings, []), do: {:ok, car}
+  # A row in xpengmate_battery means the history service owns cars.efficiency.
+  defp recalculate_efficiency(%Car{id: id} = car, settings) do
+    if Repo.exists?(from b in "xpengmate_battery", where: b.car_id == ^id) do
+      {:ok, car}
+    else
+      derive_efficiency(car, settings)
+    end
+  end
 
-  defp recalculate_efficiency(%Car{id: id} = car, settings, [{precision, threshold} | opts]) do
+  defp derive_efficiency(car, settings, opts \\ [{5, 8}, {4, 5}, {3, 3}, {2, 2}])
+  defp derive_efficiency(car, _settings, []), do: {:ok, car}
+
+  defp derive_efficiency(%Car{id: id} = car, settings, [{precision, threshold} | opts]) do
     {start_range, end_range} =
       case settings do
         %GlobalSettings{preferred_range: :ideal} ->
@@ -925,7 +934,7 @@ defmodule TeslaMate.Log do
         |> Repo.update()
 
       _ ->
-        recalculate_efficiency(car, settings, opts)
+        derive_efficiency(car, settings, opts)
     end
   end
 
