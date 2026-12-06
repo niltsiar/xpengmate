@@ -2077,7 +2077,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n\tCASE WHEN k.source = 'measured' OR k.net_kwh <> 0 THEN k.net_kwh END -- a SoC or range drop of 0 is no data\nFROM\n\txpengmate_drive_kwh k\nWHERE\n\tk.drive_id = $drive_id;",
+          "rawSql": "SELECT\n\tk.net_kwh_known\nFROM\n\txpengmate_drive_kwh k\nWHERE\n\tk.drive_id = $drive_id;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -2377,7 +2377,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "select\n\tCASE WHEN k.source = 'measured' OR k.net_kwh <> 0 THEN k.net_kwh END * 1000 /\n\t  convert_km(NULLIF(distance, 0)::numeric, '$length_unit') as \"$length_unit\"\nfrom drives d\nJOIN xpengmate_drive_kwh k ON k.drive_id = d.id\nwhere d.id = $drive_id;",
+          "rawSql": "select\n\tk.net_kwh_known * 1000 /\n\t  convert_km(NULLIF(distance, 0)::numeric, '$length_unit') as \"$length_unit\"\nfrom drives d\nJOIN xpengmate_drive_kwh k ON k.drive_id = d.id\nwhere d.id = $drive_id;",
           "refId": "A",
           "sql": {
             "columns": [

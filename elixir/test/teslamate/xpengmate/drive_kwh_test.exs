@@ -159,6 +159,46 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     assert %{source: "soc", net_kwh: +0.0} = kwh(drive_id)
   end
 
+  test "a SoC rise gives 0 kWh from the soc source" do
+    car = car_fixture(1)
+    battery_fixture(car, 87.5)
+    drive_id = drive_fixture(car, soc: {70, 72}, rated: {300, 280})
+
+    assert %{source: "soc", net_kwh: +0.0} = kwh(drive_id)
+  end
+
+  test "the known net energy is NULL only for a SoC or range drop of 0" do
+    car = car_fixture(1)
+    battery_fixture(car, 87.5)
+    soc_zero = drive_fixture(car, soc: {70, 70})
+    soc_drop = drive_fixture(car, soc: {80, 70})
+    measured_zero = drive_fixture(car, soc: {70, 70})
+    energy_fixture(measured_zero, 1.0, 1.0)
+    range_zero = drive_fixture(car_fixture(2, 0.15), rated: {300, 300})
+
+    assert %{source: "soc", net_kwh: +0.0, net_kwh_known: nil} = kwh(soc_zero)
+    assert %{source: "range", net_kwh: +0.0, net_kwh_known: nil} = kwh(range_zero)
+    assert %{source: "measured", net_kwh_known: +0.0} = kwh(measured_zero)
+    assert_in_delta kwh(soc_drop).net_kwh_known, 8.75, 1.0e-9
+  end
+
+  test "the capacity needs a measured drive with a SoC drop of 5 or more and 98% coverage" do
+    car = car_fixture(1)
+    battery_fixture(car, 87.5)
+    qualifying = drive_fixture(car, soc: {75, 70})
+    energy_fixture(qualifying, 5.0, 0.5, {75, 70}, 1.0)
+    small_drop = drive_fixture(car, soc: {74, 70})
+    energy_fixture(small_drop, 4.0, 0.4, {74, 70}, 1.0)
+    low_coverage = drive_fixture(car, soc: {80, 70})
+    energy_fixture(low_coverage, 9.0, 0.0, {80, 70}, 0.97)
+    soc_source = drive_fixture(car, soc: {80, 70})
+
+    assert_in_delta kwh(qualifying).capacity_kwh, 90.0, 1.0e-9
+    assert %{source: "measured", capacity_kwh: nil} = kwh(small_drop)
+    assert %{source: "measured", capacity_kwh: nil} = kwh(low_coverage)
+    assert %{source: "soc", capacity_kwh: nil} = kwh(soc_source)
+  end
+
   test "a negative range drop gives 0 kWh" do
     car = car_fixture(1, 0.15)
     drive_id = drive_fixture(car, rated: {280, 300})

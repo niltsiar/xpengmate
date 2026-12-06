@@ -12,15 +12,20 @@ Each drive now gets its energy from the first source that exists: measured pack 
 - feat(history): store the SoC and the coverage with the drive energy of an export
 - feat(history): keep the usable capacity in the database, so the dashboards and TeslaMate read it
 - fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
-- fix(history): enrich an export again, once, when it was imported under older energy rules
+- fix(history): enrich an export again, once, at the next sync or upload, when it was imported under older energy rules
+- fix(history): the backfill no longer caps the observed ranges of positions and charge samples at the range that the efficiency factor gives
 
 #### Dashboards
 
 - fix(grafana): Consumption (net), Consumption (gross), the drive details, Drives, Drive Stats, Statistics, Trip, Timeline and Overview read the drive energy of the view
 - fix(grafana): gross consumption is the net drive energy x the charging-loss factor
 - fix(grafana): Vampire Drain uses the SoC drop x the usable capacity, with the range drop as a fallback
+- fix(grafana): the parking and missing rows of Timeline use the SoC drop x the usable capacity, with the range drop as a fallback
+- fix(grafana): the cost and consumption queries that walk the event stream (Charging Stats, Statistics, Trip) put the end of an interval before the start of the next one when both have the same time
 - fix(grafana): Usable (new) in Battery Health is the usable capacity, unless the custom capacity is above 0
-- fix(grafana): Usable (now) in Battery Health is the discharge-side capacity, measured from the drive energy per 100% SoC drop of the latest 100 export drives
+- fix(grafana): the custom capacity box of Battery Health is 0 by default, not 87.5, so the usable capacity applies
+- fix(grafana): Usable (now) in Battery Health is the discharge-side capacity, measured from the drive energy per 100% SoC drop of the latest 100 measured drives
+- fix(grafana): without measured drives and without a usable capacity, for example without the history service, Usable (now) is the charge energy added per 100% SoC rise of the latest 100 charges
 - docs(grafana): describe the sources of the efficiency factor and of the consumption panels
 
 #### Build, CI, internal
