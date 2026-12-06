@@ -32,6 +32,7 @@ from typing import Any
 import psycopg
 
 import backfill_teslamate
+import export_enrich
 import repair_drive_gaps
 import split_charge_energy
 from close_orphan_charges import close_orphans
@@ -622,19 +623,21 @@ class HistoryService:
     # -- the importer -----------------------------------------
 
     def _pending_export_zips(self) -> list[str]:
-        """Export zips in the upload directory that were never imported."""
+        """Export zips in the upload directory that were never imported or not under the current energy rules."""
         if not DATABASE_URL or not os.path.isdir(EXPORT_UPLOAD_DIR):
             return []
         try:
             with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
                 with connection.cursor() as cursor:
-                    cursor.execute("SELECT filename FROM xpengmate_export_imports")
-                    known = {row[0] for row in cursor.fetchall()}
-        except Exception:  # noqa: BLE001 - missing table means nothing imported yet
-            known = set()
+                    cursor.execute("SELECT filename, energy_rules FROM xpengmate_export_imports")
+                    current = {
+                        name for name, rules in cursor.fetchall() if rules >= export_enrich.ENERGY_RULES
+                    }
+        except Exception:  # noqa: BLE001 - a missing table or column means nothing imported under the current rules
+            current = set()
         pending = []
         for name in sorted(os.listdir(EXPORT_UPLOAD_DIR)):
-            if not name.lower().endswith(".zip") or name in known:
+            if not name.lower().endswith(".zip") or name in current:
                 continue
             pending.append(os.path.join(EXPORT_UPLOAD_DIR, name))
         return pending

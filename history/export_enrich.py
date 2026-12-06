@@ -42,6 +42,9 @@ TOLERANCE_SECONDS = 5
 #: The share of a drive's duration the export must have samples for before its energy is stored.
 COVERAGE_FLOOR = 0.9
 
+#: Raise it when the rows `store_drive_energy` writes change, so zips imported before are enriched again.
+ENERGY_RULES = 1
+
 
 def _float(value: str) -> float | None:
     try:
