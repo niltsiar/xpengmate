@@ -13,7 +13,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
 import server
-from test_repair_drive_gaps import _PsycopgStyleCursor
+from test_repair_drive_gaps import _PsycopgStyleCursor, _SavepointConnection
 
 
 def _stored() -> list[str]:
@@ -392,6 +392,18 @@ class ExportBacklogTest(unittest.TestCase):
         )
 
 
+class _MissingTableCursor(_PsycopgStyleCursor):
+    """Raises psycopg's error for a missing table, as PostgreSQL does."""
+
+    def execute(self, sql, params=()):
+        try:
+            super().execute(sql, params)
+        except sqlite3.OperationalError as error:
+            if str(error).startswith("no such table"):
+                raise server.psycopg.errors.UndefinedTable(str(error)) from error
+            raise
+
+
 class _SqliteConnection:
     """Stands in for ``psycopg.connect`` over one SQLite database."""
 
@@ -404,9 +416,12 @@ class _SqliteConnection:
     def __exit__(self, *exc):
         return False
 
+    def transaction(self):
+        return _SavepointConnection(self._db).transaction()
+
     @contextlib.contextmanager
     def cursor(self):
-        yield _PsycopgStyleCursor(self._db.cursor())
+        yield _MissingTableCursor(self._db.cursor())
 
 
 class ExportsListWithBacklogTest(_ServerCase):
@@ -527,28 +542,116 @@ class OrphanCloserLoopTest(_ServerCase):
         close.assert_not_called()
 
 
-class DeriveEfficiencyLoopTest(unittest.TestCase):
+class SplitChargeEnergyLoopTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT, efficiency REAL, updated_at TIMESTAMP);
+            CREATE TABLE settings (preferred_range TEXT);
+            CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
+                                            updated_at TIMESTAMP NOT NULL);
+            CREATE TABLE positions (
+                id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
+                rated_battery_range_km REAL, ideal_battery_range_km REAL);
+            CREATE TABLE charging_processes (
+                id INTEGER PRIMARY KEY, car_id INTEGER, end_date TIMESTAMP, charge_energy_added REAL,
+                charge_energy_used REAL, start_battery_level INTEGER, end_battery_level INTEGER);
+            CREATE TABLE xpengmate_charge_energy_job (created_at TIMESTAMP NOT NULL);
+            INSERT INTO cars VALUES (1, 'TESTVIN0000000001', 0.5, NULL), (2, 'TESTVIN0000000002', 0.5, NULL);
+            INSERT INTO settings VALUES ('rated');
+            INSERT INTO xpengmate_charge_energy_job VALUES ('2026-03-01 00:00:00');
+            INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50);
+            INSERT INTO xpengmate_battery VALUES (2, 70.0, '2026-03-01 00:00:00');
+            """
+        )
+        # Rated full ranges 420, 437.5, 440, 450 and 480 km: median 440 km.
+        for level, rated in ((100, 420.0), (80, 350.0), (50, 220.0), (40, 180.0), (20, 96.0)):
+            self.db.execute(
+                "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
+                " VALUES (1, '2026-03-10 12:00:00', ?, ?)",
+                (level, rated),
+            )
+        self.service = server.HistoryService()
+
     def split(self, usable):
-        connection = mock.MagicMock()
-        settings = {"vin": "TESTVIN0000000001", "usable_battery_kwh": usable}
-        with (
-            mock.patch.object(
-                server.HistoryService, "settings", new_callable=mock.PropertyMock, return_value=settings
-            ),
-            mock.patch.object(server.split_charge_energy, "run"),
-            mock.patch.object(server.split_charge_energy, "find_car", return_value=7),
-            mock.patch.object(server.backfill_teslamate, "derive_efficiency", return_value=0.2) as derive,
+        self.service._config = {"vin": "TESTVIN0000000001", "usable_battery_kwh": usable}
+        self.service._split_charge_energy(_SqliteConnection(self.db))
+
+    def battery_rows(self):
+        return self.db.execute("SELECT car_id, usable_kwh FROM xpengmate_battery").fetchall()
+
+    def efficiency(self):
+        return self.db.execute("SELECT efficiency FROM cars WHERE id = 1").fetchone()[0]
+
+    def charge(self):
+        return self.db.execute(
+            "SELECT charge_energy_added, charge_energy_used FROM charging_processes"
+        ).fetchone()
+
+    def test_the_capacity_is_stored_for_the_car_and_drives_the_split_and_the_factor(self):
+        self.split("80")
+        self.assertEqual(self.battery_rows(), [(1, 80.0)])
+        self.assertEqual(self.charge(), (8.0, 26.6))
+        self.assertEqual(self.efficiency(), 0.181818)  # 80 / 440
+
+    def test_an_invalid_capacity_deletes_the_row_and_writes_no_factor(self):
+        self.split("80")
+        self.db.execute("UPDATE cars SET efficiency = 0.5")
+        self.split("abc")
+        self.assertEqual(self.battery_rows(), [])
+        self.assertEqual(self.efficiency(), 0.5)
+
+    def test_without_the_battery_table_the_split_runs_and_one_line_is_logged(self):
+        self.db.execute("DROP TABLE xpengmate_battery")
+        with self.assertLogs("xpengmate.history.server", "INFO") as logs:
+            self.split("80")
+            self.split("80")
+        self.assertEqual(
+            logs.output,
+            ["INFO:xpengmate.history.server:xpengmate_battery does not exist yet:"
+             " waiting for the TeslaMate migration"],
+        )
+        self.assertEqual(self.charge(), (8.0, 26.6))
+        self.assertEqual(self.efficiency(), 0.5)
+
+
+class UploadReimportsOlderExportsTest(_ServerCase):
+    env = {"XPENG_VIN": "TESTVIN0000000001"}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY, energy_rules INTEGER)")
+        current = server.export_enrich.ENERGY_RULES
+        db.executemany(
+            "INSERT INTO xpengmate_export_imports VALUES (?, ?)",
+            [("old.zip", current - 1), ("current.zip", current)],
+        )
+        os.makedirs(server.EXPORT_UPLOAD_DIR)
+        for name in ("old.zip", "current.zip"):
+            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(b"PK\x03\x04")
+        for patcher in (
+            mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
+            mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(db)),
         ):
-            server.HistoryService()._split_charge_energy(connection)
-        return derive, connection.cursor.return_value.__enter__.return_value
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_derives_for_the_car_of_the_vin_with_the_configured_capacity(self):
-        derive, cursor = self.split("87.5")
-        derive.assert_called_once_with(cursor, 7, 87.5)
+    async def imported(self, *names):
+        response, spawn = await self.upload(*names)
+        self.assertEqual(response.status, 200)
+        importer = spawn.call_args_list[0].args
+        self.assertEqual(importer[1], "export_import.py")
+        return [os.path.basename(path) for path in importer[2:]]
 
-    def test_does_not_derive_without_a_usable_capacity(self):
-        derive, _ = self.split("")
-        derive.assert_not_called()
+    async def test_an_upload_also_imports_recorded_zips_under_older_energy_rules(self):
+        self.assertEqual(await self.imported("new.zip"), ["new.zip", "old.zip"])
+
+    async def test_an_uploaded_zip_that_is_also_pending_is_imported_once(self):
+        self.assertEqual(await self.imported("old.zip"), ["old.zip"])
 
 
 class SeedFromEnvTest(unittest.TestCase):

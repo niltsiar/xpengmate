@@ -31,7 +31,7 @@ from typing import Any
 
 import psycopg
 
-import backfill_teslamate
+import battery
 import export_enrich
 import repair_drive_gaps
 import split_charge_energy
@@ -264,6 +264,7 @@ class HistoryService:
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
         self._usable_unset_logged = False
+        self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
@@ -323,16 +324,34 @@ class HistoryService:
             _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
             self._usable_unset_logged = True
         vin = str(settings.get("vin") or "")
+        battery_stored = self._store_usable_kwh(connection, vin, usable_kwh)
+        if usable_kwh is None:
+            return
         split_charge_energy.run(connection, vin, usable_kwh)
-        if usable_kwh is not None:
-            self._derive_efficiency(connection, vin, usable_kwh)
+        if battery_stored:
+            self._derive_efficiency(connection, vin)
 
-    def _derive_efficiency(self, connection: Any, vin: str, usable_kwh: float) -> None:
+    def _store_usable_kwh(self, connection: Any, vin: str, usable_kwh: float | None) -> bool:
+        """Keep the ``xpengmate_battery`` row; False while the TeslaMate migration has not created its table."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        try:
+            with connection.transaction(), connection.cursor() as cursor:
+                car_id = repair_drive_gaps.find_car(cursor, vin)
+                if car_id is not None:
+                    battery.store_usable_kwh(cursor, car_id, usable_kwh, now)
+        except psycopg.errors.UndefinedTable:
+            if not self._battery_table_missing_logged:
+                _LOGGER.info("xpengmate_battery does not exist yet: waiting for the TeslaMate migration")
+                self._battery_table_missing_logged = True
+            return False
+        return True
+
+    def _derive_efficiency(self, connection: Any, vin: str) -> None:
         with connection.cursor() as cursor:
-            car_id = split_charge_energy.find_car(cursor, vin)
+            car_id = repair_drive_gaps.find_car(cursor, vin)
             if car_id is None:
                 return
-            derived = backfill_teslamate.derive_efficiency(cursor, car_id, usable_kwh)
+            derived = battery.derive_efficiency(cursor, car_id)
             if derived is None and not self._no_range_samples_logged:
                 _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
                 self._no_range_samples_logged = True
@@ -561,7 +580,9 @@ class HistoryService:
         finally:
             self._uploading = False
 
-    async def _run_uploaded_export_import(self, paths: list[str]) -> None:
+    async def _run_uploaded_export_import(self, uploaded: list[str]) -> None:
+        pending = await asyncio.to_thread(self._pending_export_zips)
+        paths = uploaded + [path for path in pending if path not in uploaded]
         started = _now()
         write_json(EXPORT_LAST_RUN, {"started_at": started, "ok": None, "files": paths})
         settings = self.settings
@@ -763,7 +784,7 @@ class HistoryService:
                 if pending:
                     await self._run_export_import(pending, environment, log)
                 # Re-imported rows start without TeslaMate's derived columns
-                # (charger phases, rated ranges, clamps), so the sync is only
+                # (charger phases, rated ranges), so the sync is only
                 # complete once the backfill has run over the fresh data.
                 await self._run_backfill(environment, log, "sync")
                 await self._run_temperature_backfill(environment, log)

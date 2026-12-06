@@ -12,7 +12,9 @@ tolerance is left with its battery fields NULL, exactly as it was imported.
 
 The same samples carry pack voltage and current. A drive position takes their
 product as its power, and each drive the export covers gets the energy the pack
-delivered and the energy regeneration returned, summed second by second.
+delivered and the energy regeneration returned, summed second by second, its
+first and last SoC, and its coverage: the share of its duration that was summed.
+A drive with a coverage below ``COVERAGE_FLOOR`` gets no energy row.
 """
 
 from __future__ import annotations
@@ -392,8 +394,8 @@ def enrich(store: Any, zip_path: str) -> int:
                 for position_id, soc, odometer, range_km, power in updates
             ],
         )
-        # Drive-level range figures, from the enriched positions. TeslaMate's
-        # efficiency dashboards use (start_range - end_range). Only empty fields
+        # Drive-level range figures, from the enriched positions. The range source
+        # of ``xpengmate_drive_kwh`` uses (start_range - end_range). Only empty fields
         # are filled: a live drive's first position can come minutes after the
         # car started moving, so its odometer and range are not the drive start.
         cur.execute(
