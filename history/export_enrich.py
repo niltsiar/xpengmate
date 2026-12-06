@@ -42,14 +42,6 @@ TOLERANCE_SECONDS = 5
 #: The share of a drive's duration the export must have samples for before its energy is stored.
 COVERAGE_FLOOR = 0.9
 
-DRIVE_ENERGY_SCHEMA = """
-CREATE TABLE IF NOT EXISTS xpengmate_drive_energy (
-    drive_id             integer          PRIMARY KEY REFERENCES drives (id) ON DELETE CASCADE,
-    energy_used_kwh      double precision NOT NULL,
-    energy_recovered_kwh double precision NOT NULL
-)
-"""
-
 
 def _float(value: str) -> float | None:
     try:
@@ -220,6 +212,8 @@ class DriveEnergy:
     power_max: float | None = None
     power_min: float | None = None
     seconds: float = 0.0
+    soc_start: int | None = None
+    soc_end: int | None = None
 
 
 def drive_energy(
@@ -229,7 +223,8 @@ def drive_energy(
 
     The windows must not overlap. A step longer than ``MAX_STEP_SECONDS`` is a gap in
     the export and adds no energy; a step that starts in another drive adds none either.
-    ``seconds`` is the time of the steps that were integrated.
+    ``seconds`` is the time of the steps that were integrated. ``soc_start`` and ``soc_end``
+    are the first and last valid battery level of the window, whether or not that sample has power.
     """
     ordered = sorted(windows, key=lambda window: window[1])
     found: dict[int, DriveEnergy] = {}
@@ -242,9 +237,16 @@ def drive_energy(
             break
         drive_id, start, _end = ordered[index]
         power = power_kw(sample)
-        if timer < start or power is None:
+        soc = clean_sample(sample)[0]
+        if timer < start or (power is None and soc is None):
             continue
         energy = found.setdefault(drive_id, DriveEnergy())
+        if soc is not None:
+            if energy.soc_start is None:
+                energy.soc_start = soc
+            energy.soc_end = soc
+        if power is None:
+            continue
         energy.power_max = power if energy.power_max is None else max(energy.power_max, power)
         energy.power_min = power if energy.power_min is None else min(energy.power_min, power)
         if previous is not None and previous[0] == drive_id and 0 < timer - previous[1] <= MAX_STEP_SECONDS:
@@ -280,7 +282,7 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
         ]
     found = drive_energy(windows, iter_samples(zip_path))
     energies = {
-        drive_id: found[drive_id]
+        drive_id: (found[drive_id], found[drive_id].seconds / (end - start) if end > start else None)
         for drive_id, start, end in windows
         if drive_id in found and found[drive_id].seconds >= COVERAGE_FLOOR * (end - start)
     }
@@ -292,13 +294,24 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
             skipped,
         )
     with store.conn.cursor() as cur:
-        for drive_id, energy in energies.items():
+        for drive_id, (energy, coverage) in energies.items():
             cur.execute(
-                "INSERT INTO xpengmate_drive_energy (drive_id, energy_used_kwh, energy_recovered_kwh)"
-                " VALUES (%s, %s, %s) ON CONFLICT (drive_id) DO UPDATE SET"
+                "INSERT INTO xpengmate_drive_energy"
+                " (drive_id, energy_used_kwh, energy_recovered_kwh, soc_start, soc_end, coverage)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (drive_id) DO UPDATE SET"
                 " energy_used_kwh = EXCLUDED.energy_used_kwh,"
-                " energy_recovered_kwh = EXCLUDED.energy_recovered_kwh",
-                (drive_id, round(energy.used_kwh, 3), round(energy.recovered_kwh, 3)),
+                " energy_recovered_kwh = EXCLUDED.energy_recovered_kwh,"
+                " soc_start = COALESCE(EXCLUDED.soc_start, xpengmate_drive_energy.soc_start),"
+                " soc_end = COALESCE(EXCLUDED.soc_end, xpengmate_drive_energy.soc_end),"
+                " coverage = EXCLUDED.coverage",
+                (
+                    drive_id,
+                    round(energy.used_kwh, 3),
+                    round(energy.recovered_kwh, 3),
+                    energy.soc_start,
+                    energy.soc_end,
+                    coverage,
+                ),
             )
             cur.execute(
                 "UPDATE drives SET power_max = %s, power_min = %s WHERE id = %s",

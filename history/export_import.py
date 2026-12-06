@@ -124,7 +124,6 @@ class Importer:
             cur.execute(SCHEMA)
             cur.execute(repair_drive_gaps.SCHEMA)
             cur.execute(repair_drive_gaps.ADD_CONFIRMED_COLUMNS)
-            cur.execute(export_enrich.DRIVE_ENERGY_SCHEMA)
         self.conn.commit()
 
     def seen(self, sha256: str) -> bool:

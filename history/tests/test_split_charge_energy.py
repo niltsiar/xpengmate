@@ -47,6 +47,44 @@ class ParseUsableKwhTest(unittest.TestCase):
             self.assertIsNone(splitter.parse_usable_kwh(value), value)
 
 
+class StoreUsableKwhTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT);
+            CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
+                                            updated_at TIMESTAMP NOT NULL);
+            INSERT INTO cars VALUES (1, 'VIN1'), (2, 'VIN2');
+            """
+        )
+        self.db.execute("INSERT INTO xpengmate_battery VALUES (2, 70.0, ?)", (NOW - timedelta(days=3),))
+        self.cursor = _PsycopgStyleCursor(self.db.cursor())
+
+    def rows(self):
+        return self.db.execute("SELECT * FROM xpengmate_battery ORDER BY car_id").fetchall()
+
+    def test_a_valid_value_is_inserted_for_the_car_of_the_vin(self):
+        splitter.store_usable_kwh(self.cursor, "VIN1", 87.5, NOW)
+        self.assertEqual(self.rows(), [(1, 87.5, NOW), (2, 70.0, NOW - timedelta(days=3))])
+
+    def test_a_changed_value_is_updated_with_the_time(self):
+        splitter.store_usable_kwh(self.cursor, "VIN1", 87.5, NOW)
+        later = NOW + timedelta(hours=1)
+        splitter.store_usable_kwh(self.cursor, "VIN1", 90.0, later)
+        self.assertEqual(self.rows()[0], (1, 90.0, later))
+
+    def test_the_same_value_does_not_touch_the_row(self):
+        splitter.store_usable_kwh(self.cursor, "VIN1", 87.5, NOW)
+        splitter.store_usable_kwh(self.cursor, "VIN1", 87.5, NOW + timedelta(hours=1))
+        self.assertEqual(self.rows()[0], (1, 87.5, NOW))
+
+    def test_no_value_deletes_the_row_of_the_car_and_no_other(self):
+        splitter.store_usable_kwh(self.cursor, "VIN1", 87.5, NOW)
+        splitter.store_usable_kwh(self.cursor, "VIN1", None, NOW)
+        self.assertEqual(self.rows(), [(2, 70.0, NOW - timedelta(days=3))])
+
+
 class SplitChargeEnergyTest(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
