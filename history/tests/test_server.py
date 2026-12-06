@@ -257,6 +257,34 @@ class PartialUploadTest(_ServerCase):
         )
 
 
+class PendingExportZipsTest(_ServerCase):
+    def seed(self, columns, recorded):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute(f"CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY{columns})")
+        marks = ", ?" if columns else ""
+        for row in recorded:
+            db.execute(f"INSERT INTO xpengmate_export_imports VALUES (?{marks})", row)
+        os.makedirs(server.EXPORT_UPLOAD_DIR)
+        for name in ("old.zip", "current.zip", "new.zip"):
+            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(b"PK\x03\x04")
+        for patcher in (
+            mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
+            mock.patch.object(server.psycopg, "connect", return_value=_SqliteConnection(db)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return [os.path.basename(path) for path in self.service._pending_export_zips()]
+
+    def test_a_zip_is_pending_when_unrecorded_or_recorded_under_older_energy_rules(self):
+        current = server.export_enrich.ENERGY_RULES
+        pending = self.seed(", energy_rules INTEGER", [("old.zip", current - 1), ("current.zip", current)])
+        self.assertEqual(pending, ["new.zip", "old.zip"])
+
+    def test_every_recorded_zip_is_pending_when_the_table_has_no_energy_rules_column(self):
+        self.assertEqual(self.seed("", [("old.zip",), ("current.zip",)]), ["current.zip", "new.zip", "old.zip"])
+
+
 class UploadTokenTest(_ServerCase):
     token = "test-token"
     upload_token = "upload-token"
