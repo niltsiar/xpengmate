@@ -1,5 +1,32 @@
 # Changelog
 
+## [4.5.15] - 2026-12-07
+
+Consumption, Vampire Drain and Battery Health no longer depend on the car's range estimate.
+XPENG cars show Dynamic range by default. It adapts to your recent consumption and is not linear in the battery energy, so range drop x efficiency misread the energy of a drive.
+Each drive now gets its energy from the first source that exists: measured pack voltage x current from an export, the SoC drop x the usable capacity, or the range drop x the efficiency factor.
+
+### Improvements and bug fixes
+
+- feat(energy): add the view `xpengmate_drive_kwh`, which gives the net energy of each drive from the measured, SoC or range source
+- feat(history): store the SoC and the coverage with the drive energy of an export
+- feat(history): keep the usable capacity in the database, so the dashboards and TeslaMate read it
+- fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
+- fix(history): enrich an export again, once, when it was imported under older energy rules
+
+#### Dashboards
+
+- fix(grafana): Consumption (net), Consumption (gross), the drive details, Drives, Drive Stats, Statistics, Trip, Timeline and Overview read the drive energy of the view
+- fix(grafana): gross consumption is the net drive energy x the charging-loss factor
+- fix(grafana): Vampire Drain uses the SoC drop x the usable capacity, with the range drop as a fallback
+- fix(grafana): Usable (new) in Battery Health is the usable capacity, unless the custom capacity is above 0
+- fix(grafana): Usable (now) in Battery Health is the discharge-side capacity, measured from the drive energy per 100% SoC drop of the latest 100 export drives
+- docs(grafana): describe the sources of the efficiency factor and of the consumption panels
+
+#### Build, CI, internal
+
+- test(grafana): plan every dashboard query with EXPLAIN against the migrated schema in `mix test`
+
 ## [4.5.0] - 2026-11-17
 
 TeslaMate now publishes the car's VIN over MQTT and shows it as the serial number in the Home Assistant device info, and we use the latest Grafana (13.3.1).

@@ -58,7 +58,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "(Range lost while driving * Efficiency) / Distance driven",
+      "description": "Drive energy (net) / distance driven. Drive energy is the measured energy of an export drive, else the SoC drop x the usable capacity, else the range drop x the efficiency factor.",
       "fieldConfig": {
         "defaults": {
           "decimals": 1,
@@ -170,7 +170,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "(Range lost * Efficiency) / Distance driven",
+      "description": "Drive energy (net) x charging-loss factor / distance driven. The charging-loss factor is the energy drawn from the charger per kWh added to the battery.",
       "fieldConfig": {
         "defaults": {
           "decimals": 1,
