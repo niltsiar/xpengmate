@@ -69,6 +69,25 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
     return row[0] if row else None
 
 
+def store_usable_kwh(cursor: Any, vin: str, usable_kwh: float | None, now: datetime) -> None:
+    """Keep the car's row in ``xpengmate_battery``: set it to the usable capacity, or delete it when None.
+
+    The row is written only when the value changes; its table is created by the TeslaMate migration.
+    """
+    car_id = find_car(cursor, vin)
+    if car_id is None:
+        return
+    if usable_kwh is None:
+        cursor.execute("DELETE FROM xpengmate_battery WHERE car_id = %s", (car_id,))
+    elif _first(cursor, "SELECT usable_kwh FROM xpengmate_battery WHERE car_id = %s", (car_id,)) != usable_kwh:
+        cursor.execute(
+            "INSERT INTO xpengmate_battery (car_id, usable_kwh, updated_at) VALUES (%s, %s, %s)"
+            " ON CONFLICT (car_id) DO UPDATE SET usable_kwh = EXCLUDED.usable_kwh,"
+            " updated_at = EXCLUDED.updated_at",
+            (car_id, usable_kwh, now),
+        )
+
+
 def split_charge_energy(
     cursor: Any, car_id: int, usable_kwh: float, now: datetime
 ) -> list[dict[str, Any]]:
@@ -118,11 +137,17 @@ def split_charge_energy(
     return handled
 
 
-def run(connection: Any, vin: str, usable_kwh: float) -> list[dict[str, Any]]:
-    """One pass in one transaction, so a process is never changed without its record."""
+def run(connection: Any, vin: str, usable_kwh: float | None) -> list[dict[str, Any]]:
+    """One pass in one transaction, so a process is never changed without its record.
+
+    Without a usable capacity the pass only removes the car's ``xpengmate_battery`` row.
+    """
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     with connection.transaction():
         with connection.cursor() as cursor:
+            store_usable_kwh(cursor, vin, usable_kwh, now)
+            if usable_kwh is None:
+                return []
             car_id = find_car(cursor, vin)
             if car_id is None:
                 _LOGGER.info("charge energy split found no car: set XPENG_VIN")
