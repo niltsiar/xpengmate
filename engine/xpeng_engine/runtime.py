@@ -27,7 +27,6 @@ _LOGGER = logging.getLogger(__name__)
 EDITABLE = {
     "source": "source",
     "vin": "vin",
-    "usable_battery_kwh": "usable_battery_kwh",
     "upstream_url": "provider_url",
     "upstream_token": "provider_token",
     "ha_url": "ha_url",
@@ -90,11 +89,6 @@ def load_runtime_config(path: str) -> Config:
         if key not in data:
             continue
         value = data[key]
-        if field == "usable_battery_kwh":
-            try:
-                value = float(value)
-            except (TypeError, ValueError):
-                continue
         if isinstance(value, str):
             value = value.strip()
         overrides[field] = value

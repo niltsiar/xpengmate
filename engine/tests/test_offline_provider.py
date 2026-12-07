@@ -77,7 +77,7 @@ class _ProviderCase(unittest.IsolatedAsyncioTestCase):
     RAW = PARKED_RAW
 
     async def asyncSetUp(self) -> None:
-        self.state = EngineState(VIN, usable_battery_kwh=87.5, name="XPeng G6")
+        self.state = EngineState(VIN, name="XPeng G6")
         self.state.set_raw_snapshot(self.RAW)
         self.state.set_xos_version("5.9.5")
         self.state.update_poll_status(mqtt_connected=True)

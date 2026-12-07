@@ -61,10 +61,7 @@ def _write_json_atomic(path: str, payload: Any) -> None:
 class Engine:
     def __init__(self, config: Config) -> None:
         self.config = config
-        self.state = EngineState(
-            vin=config.vin or "SIMULATED",
-            usable_battery_kwh=config.usable_battery_kwh,
-        )
+        self.state = EngineState(vin=config.vin or "SIMULATED")
         self.api: ApiSession | None = None
         self.mqtt: XPengMQTTClient | None = None
         self.provider: TeslaMateProvider | None = None

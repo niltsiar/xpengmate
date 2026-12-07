@@ -129,5 +129,37 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
     end
   end
 
+  describe "engine source form" do
+    test "has no usable battery field and saves a payload without it", %{conn: conn} do
+      test_pid = self()
+
+      mock =
+        {Client, [],
+         [
+           engine_status: fn -> {:error, "service unreachable"} end,
+           history_status: fn -> {:error, "service unreachable"} end,
+           exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+           dataact_status: fn -> {:error, :not_configured} end,
+           put_engine_config: fn payload ->
+             send(test_pid, {:engine_config, payload})
+             {:ok, %{}}
+           end
+         ]}
+
+      with_mocks [mock] do
+        assert {:ok, view, html} = live(conn, "/xpengmate")
+
+        assert find(html, "#source-form [name='source[usable_battery_kwh]']") == []
+
+        view
+        |> form("#source-form", source: %{vin: "L1NNSGHA3SB800783"})
+        |> render_submit()
+
+        assert_received {:engine_config, payload}
+        assert payload == %{"source" => "ha", "vin" => "L1NNSGHA3SB800783"}
+      end
+    end
+  end
+
   defp refresh_timer(view), do: :sys.get_state(view.pid).socket.assigns.refresh_timer
 end
