@@ -238,11 +238,15 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         "api_key" => params["api_key"],
         "vin" => params["vin"],
         "export_zip" => params["export_zip"],
-        "usable_battery_kwh" => params["usable_battery_kwh"],
         "car_name" => params["car_name"]
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
+      # A blank secret keeps the stored one; a blank capacity (nil) clears it.
+      |> Map.put(
+        "usable_battery_kwh",
+        if(params["usable_battery_kwh"] != "", do: params["usable_battery_kwh"])
+      )
 
     case Client.put_history_config(payload) do
       {:ok, _} ->
@@ -333,7 +337,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
             "api_key" => "",
             "vin" => config["vin"] || "",
             "export_zip" => config["export_zip"] || "",
-            "usable_battery_kwh" => to_string(config["usable_battery_kwh"] || "87.5"),
+            "usable_battery_kwh" => to_string(config["usable_battery_kwh"]),
             "car_name" => config["car_name"] || ""
           }
 
@@ -376,7 +380,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         "api_key" => "",
         "vin" => "",
         "export_zip" => "",
-        "usable_battery_kwh" => "87.5",
+        "usable_battery_kwh" => "",
         "car_name" => ""
       },
       params

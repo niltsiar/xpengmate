@@ -429,6 +429,11 @@
                     <div class="control">
                       <input class="input is-small" type="text" name="history[usable_battery_kwh]" value={@history_form.params["usable_battery_kwh"]} />
                     </div>
+                    <p class="help">
+                      {gettext(
+                        "The usable capacity of the pack when new, from its specification. Blank clears it: then XPENG_USABLE_BATTERY_KWH applies when set, else the capacity measured from the exports of 10 or more drives. Without a capacity and without exports, the drive energy comes from the range, which Dynamic range makes wrong."
+                      )}
+                    </p>
                   </div>
                   <div class="field">
                     <label class="label is-small">{gettext("Car name")}</label>

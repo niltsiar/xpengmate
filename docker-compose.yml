@@ -148,7 +148,7 @@ services:
       # Accepted only on GET and POST /exports; used by the dataact service.
       - XPENGMATE_HISTORY_UPLOAD_TOKEN=${XPENGMATE_HISTORY_UPLOAD_TOKEN:-}
       - XPENG_VIN=${XPENG_VIN:-}
-      - XPENG_USABLE_BATTERY_KWH=${XPENG_USABLE_BATTERY_KWH:-87.5}
+      - XPENG_USABLE_BATTERY_KWH=${XPENG_USABLE_BATTERY_KWH:-}
       - XPENG_CAR_NAME=${XPENG_CAR_NAME:-XPeng}
       - XPENG_EXPORT_ZIP=${XPENG_EXPORT_ZIP:-/data/exports}
       - HISTORY_CONFIG=/data/config/history.json

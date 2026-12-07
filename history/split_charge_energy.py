@@ -3,8 +3,9 @@
 The engine sends the car's own session energy (``charge_capacity``) as
 ``charge_energy_added`` on every charge sample. That is the energy at the car's
 inlet, which TeslaMate calls energy used. The energy added to the battery is
-known only from the battery levels: (end - start) / 100 x the configured usable
-kWh, the value that the history service keeps in ``xpengmate_battery``.
+known only from the battery levels: (end - start) / 100 x the usable capacity
+that the history service keeps in ``xpengmate_battery`` (the setting, else the
+capacity measured from the export drives).
 
 For each completed charging process of the car that this job has not handled:
 
