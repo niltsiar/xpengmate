@@ -19,9 +19,7 @@ class StoreUsableKwhTest(unittest.TestCase):
             CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
                                             source TEXT NOT NULL DEFAULT 'setting',
                                             updated_at TIMESTAMP NOT NULL);
-            CREATE TABLE drives (id INTEGER PRIMARY KEY, start_date TIMESTAMP);
-            CREATE TABLE xpengmate_drive_kwh (drive_id INTEGER, car_id INTEGER, net_kwh REAL,
-                                              soc_start INTEGER, soc_end INTEGER, capacity_kwh REAL);
+            CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
             """
         )
         self.other_car_row = (2, 70.0, "setting", NOW - timedelta(days=3))
@@ -34,19 +32,8 @@ class StoreUsableKwhTest(unittest.TestCase):
     def store(self, setting_kwh, now=NOW):
         return battery.store_usable_kwh(self.cursor, 1, setting_kwh, now)
 
-    def drive(self, net_kwh, soc_drop, *, car_id=1, capacity=True, days_ago=0):
-        drive_id = self.db.execute(
-            "INSERT INTO drives (start_date) VALUES (?)", (NOW - timedelta(days=days_ago),)
-        ).lastrowid
-        self.db.execute(
-            "INSERT INTO xpengmate_drive_kwh VALUES (?, ?, ?, 80, ?, ?)",
-            (drive_id, car_id, net_kwh, 80 - soc_drop, net_kwh * 100 / soc_drop if capacity else None),
-        )
-
-    def measured_drives(self, count):
-        # 8.5 kWh per 10% each: 85 kWh per 100%.
-        for day in range(count):
-            self.drive(8.5, 10, days_ago=day)
+    def measured_drives(self, count, car_id=1, capacity_kwh=85.0):
+        self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (?, ?, ?)", (car_id, capacity_kwh, count))
 
     def test_a_valid_value_is_inserted_for_the_car(self):
         self.assertEqual(self.store(87.5), 87.5)
@@ -76,19 +63,14 @@ class StoreUsableKwhTest(unittest.TestCase):
                 self.store(value)
                 self.assertNotIn(self.other_car_row, self.rows())
 
-    def test_without_a_setting_ten_measured_drives_give_the_usable_now_capacity(self):
-        # Usable (now) over the latest 100 drives with a capacity: the newest 9.0 and 99 of the 8.5.
-        self.measured_drives(100)
-        self.drive(9.0, 10, days_ago=-1)
-        self.drive(1.0, 10, capacity=False)
-        self.drive(1.0, 10, car_id=2)
-        expected = (99 * 8.5 + 9.0) * 100 / 1000
-        self.assertEqual(self.store(None), expected)
-        self.assertEqual(self.rows(), [(1, expected, "measured", NOW)])
+    def test_without_a_setting_ten_measured_drives_give_the_capacity_now_of_the_car(self):
+        self.measured_drives(10)
+        self.measured_drives(50, car_id=2, capacity_kwh=70.0)
+        self.assertEqual(self.store(None), 85.0)
+        self.assertEqual(self.rows(), [(1, 85.0, "measured", NOW)])
 
     def test_without_a_setting_nine_measured_drives_give_no_row(self):
         self.measured_drives(9)
-        self.drive(1.0, 10, capacity=False)
         self.assertIsNone(self.store(None))
         self.assertEqual(self.rows(), [])
 

@@ -47,9 +47,9 @@ defmodule TeslaMate.XpengMate.MigrationOrderTest do
     older migration after it. Postgres refuses ALTER COLUMN TYPE on a column a view reads.
     Check whether each added migration changes a column the view reads (the header
     comment of #{@view_version}_create_xpengmate_drive_kwh.exs lists them). If it does:
-    add DROP VIEW IF EXISTS xpengmate_drive_kwh at the start of that migration, add a
-    new fork migration dated after it that creates the view again, and then add the
-    version to @known_before_view in this file.
+    add DROP VIEW IF EXISTS xpengmate_capacity_now, xpengmate_drive_kwh at the start of
+    that migration, add a new fork migration dated after it that creates both views
+    again, and then add the version to @known_before_view in this file.
     """
   end
 end

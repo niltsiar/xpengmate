@@ -26,8 +26,6 @@ MAX_SAMPLES = 5000
 PLAUSIBLE_FULL_RANGE_KM = (100, 1200)
 #: The measured capacity needs at least this many drives with a ``capacity_kwh``.
 MIN_MEASURED_DRIVES = 10
-#: The measured capacity reads at most this many of those drives, the latest first.
-MAX_MEASURED_DRIVES = 100
 
 
 def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
@@ -39,25 +37,18 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
 def store_usable_kwh(cursor: Any, car_id: int, setting_kwh: float | None, now: datetime) -> float | None:
     """Keep ``xpengmate_battery`` to one row, the capacity of the car; return that capacity.
 
-    The row holds the setting, else the measured capacity: Battery Health's Usable (now),
-    sum(net_kwh) x 100 / sum(SoC drop) over the latest ``MAX_MEASURED_DRIVES`` drives of
-    ``xpengmate_drive_kwh`` with a ``capacity_kwh``, once ``MIN_MEASURED_DRIVES`` exist.
+    The row holds the setting, else the measured capacity: Battery Health's Usable (now)
+    from the view ``xpengmate_capacity_now``, once it counts ``MIN_MEASURED_DRIVES`` drives.
     With neither, the car has no row and None is returned. Rows of other cars are deleted.
     The car's row is written only when its value or source changes.
     """
     cursor.execute("DELETE FROM xpengmate_battery WHERE car_id <> %s", (car_id,))
     usable_kwh, source = setting_kwh, "setting"
     if usable_kwh is None:
-        cursor.execute(
-            "SELECT sum(net_kwh) * 100 / sum(soc_start - soc_end), count(*) FROM ("
-            " SELECT k.net_kwh, k.soc_start, k.soc_end FROM xpengmate_drive_kwh k"
-            " INNER JOIN drives d ON d.id = k.drive_id"
-            " WHERE k.car_id = %s AND k.capacity_kwh IS NOT NULL"
-            " ORDER BY d.start_date DESC LIMIT %s) AS recent",
-            (car_id, MAX_MEASURED_DRIVES),
-        )
-        capacity, drives = cursor.fetchone()
-        usable_kwh, source = (float(capacity) if drives >= MIN_MEASURED_DRIVES else None), "measured"
+        cursor.execute("SELECT capacity_kwh, drives FROM xpengmate_capacity_now WHERE car_id = %s", (car_id,))
+        row = cursor.fetchone()
+        usable_kwh = float(row[0]) if row and row[1] >= MIN_MEASURED_DRIVES else None
+        source = "measured"
     if usable_kwh is None:
         cursor.execute("DELETE FROM xpengmate_battery WHERE car_id = %s", (car_id,))
         return None
