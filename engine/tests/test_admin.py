@@ -178,5 +178,23 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("credentials", payload)
 
 
+class RuntimeFileTest(unittest.TestCase):
+    def test_a_stored_usable_battery_kwh_is_ignored_and_survives_a_save(self) -> None:
+        directory = tempfile.mkdtemp(prefix="xpengmate-runtime-")
+        path = os.path.join(directory, "engine.json")
+        Path(path).write_text(
+            json.dumps({"source": "provider", "usable_battery_kwh": 80.0}),
+            encoding="utf-8",
+        )
+
+        config = runtime.load_runtime_config(path)
+        self.assertEqual(config.source, "provider")
+        self.assertFalse(hasattr(config, "usable_battery_kwh"))
+        self.assertNotIn("usable_battery_kwh", runtime.sanitized(config))
+
+        runtime.write_runtime(path, {"vin": "L1NNSGHA3SB800783"})
+        self.assertEqual(runtime.load_runtime_config(path).vin, "L1NNSGHA3SB800783")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

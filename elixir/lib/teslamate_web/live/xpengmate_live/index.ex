@@ -119,7 +119,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       %{
         "source" => params["source"],
         "vin" => params["vin"],
-        "usable_battery_kwh" => params["usable_battery_kwh"],
         "provider_url" => params["provider_url"],
         "provider_token" => params["provider_token"],
         "ha_url" => params["ha_url"],
@@ -311,7 +310,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
           %{
             "source" => config["source"] || "provider",
             "vin" => config["vin"] || "",
-            "usable_battery_kwh" => to_string(config["usable_battery_kwh"] || "87.5"),
             "provider_url" => config["provider_url"] || "",
             "provider_token" => "",
             "ha_url" => config["ha_url"] || "",
@@ -358,7 +356,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       %{
         "source" => "ha",
         "vin" => "",
-        "usable_battery_kwh" => "87.5",
         "provider_url" => "",
         "provider_token" => "",
         "ha_url" => "",

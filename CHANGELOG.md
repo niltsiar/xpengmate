@@ -15,6 +15,7 @@ Each drive now gets its energy from the first source that exists: measured pack 
 - fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
 - fix(history): enrich an export again, once, at the next sync or upload, when it was imported under older energy rules
 - fix(history): the backfill no longer caps the observed ranges of positions and charge samples at the range that the efficiency factor gives
+- fix(engine): remove the usable battery capacity setting from the engine card and the engine; set the usable capacity in the history card or with `XPENG_USABLE_BATTERY_KWH` of the history service, because a value that was set only in the engine card was never used
 
 #### Dashboards
 

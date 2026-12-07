@@ -201,15 +201,6 @@
                   <input class="input" type="text" name="source[vin]" value={@source_form.params["vin"]} />
                 </div>
               </div>
-              <div class="field">
-                <label class="label">{gettext("Usable battery capacity (kWh)")}</label>
-                <div class="control">
-                  <input class="input" type="text" name="source[usable_battery_kwh]" value={@source_form.params["usable_battery_kwh"]} />
-                </div>
-                <p class="help">
-                  {gettext("Only used to estimate live charge energy; XPENG does not publish it.")}
-                </p>
-              </div>
             </div>
           </div>
 

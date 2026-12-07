@@ -61,7 +61,6 @@ services:
     restart: always
     environment:
       - XPENG_VIN=${XPENG_VIN:-}
-      - XPENG_USABLE_BATTERY_KWH=${XPENG_USABLE_BATTERY_KWH:-87.5}
       - XPENG_CERT_DIR=/data/certs
       - XPENG_TENANT_FILE=/data/secrets/xpeng_tenant.json
       - XPENG_TOKEN_FILE=/data/secrets/xpeng_tokens.json

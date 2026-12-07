@@ -50,7 +50,6 @@ class ConfigError(RuntimeError):
 class Config:
     # -- what to log ------------------------------------------------
     vin: str = ""
-    usable_battery_kwh: float = 87.5
 
     # -- where the secrets are --------------------------------------
     cert_dir: str = "/data/certs"
@@ -183,7 +182,6 @@ class Config:
 def load_config() -> Config:
     return Config(
         vin=_env("XPENG_VIN"),
-        usable_battery_kwh=_env_float("XPENG_USABLE_BATTERY_KWH", 87.5),
         cert_dir=_env("XPENG_CERT_DIR", "/data/certs"),
         tenant_file=_env("XPENG_TENANT_FILE", "/data/secrets/xpeng_tenant.json"),
         token_file=_env("XPENG_TOKEN_FILE", "/data/secrets/xpeng_tokens.json"),
