@@ -612,9 +612,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
             CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
                                             source TEXT NOT NULL DEFAULT 'setting',
                                             updated_at TIMESTAMP NOT NULL);
-            CREATE TABLE drives (id INTEGER PRIMARY KEY, start_date TIMESTAMP);
-            CREATE TABLE xpengmate_drive_kwh (drive_id INTEGER, car_id INTEGER, net_kwh REAL,
-                                              soc_start INTEGER, soc_end INTEGER, capacity_kwh REAL);
+            CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
             CREATE TABLE positions (
                 id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
                 rated_battery_range_km REAL, ideal_battery_range_km REAL);
@@ -646,10 +644,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         return self.db.execute("SELECT car_id, usable_kwh, source FROM xpengmate_battery").fetchall()
 
     def measured_drives(self, count):
-        # 8.5 kWh per 10% each: 85 kWh per 100%.
-        for drive_id in range(1, count + 1):
-            self.db.execute("INSERT INTO drives VALUES (?, '2026-03-09 10:00:00')", (drive_id,))
-            self.db.execute("INSERT INTO xpengmate_drive_kwh VALUES (?, 1, 8.5, 80, 70, 85.0)", (drive_id,))
+        self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (1, 85.0, ?)", (count,))
 
     def efficiency(self):
         return self.db.execute("SELECT efficiency FROM cars WHERE id = 1").fetchone()[0]

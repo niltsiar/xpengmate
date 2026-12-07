@@ -83,6 +83,26 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     columns |> Enum.map(&String.to_atom/1) |> Enum.zip(row) |> Map.new()
   end
 
+  defp capacity_drive(car, net_kwh, soc_drop, hours_ago) do
+    drive_id = drive_fixture(car, [])
+    energy_fixture(drive_id, net_kwh, 0.0, {80, 80 - soc_drop}, 1.0)
+    start_date = NaiveDateTime.add(~N[2026-12-06 10:00:00], -hours_ago * 3600)
+    Repo.query!("UPDATE drives SET start_date = $2 WHERE id = $1", [drive_id, start_date])
+    drive_id
+  end
+
+  defp capacity_now(car) do
+    %{rows: rows} =
+      Repo.query!("SELECT capacity_kwh, drives FROM xpengmate_capacity_now WHERE car_id = $1", [
+        car.id
+      ])
+
+    case rows do
+      [[capacity_kwh, drives]] -> {capacity_kwh, drives}
+      [] -> nil
+    end
+  end
+
   test "a drive with measured energy takes it, with the SoC pair of the energy row" do
     car = car_fixture(1)
     battery_fixture(car, 87.5)
@@ -231,5 +251,55 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     drive_id = drive_fixture(car, soc: {80, 70})
 
     assert %{source: nil, net_kwh: nil} = kwh(drive_id)
+  end
+
+  test "the capacity now of a car divides the summed energy by the summed SoC drop" do
+    car = car_fixture(1)
+    # 100 kWh and 90 kWh per 100%: the mean of the drives is 95, the sums give 92.
+    capacity_drive(car, 5.0, 5, 1)
+    capacity_drive(car, 18.0, 20, 2)
+    small_drop = drive_fixture(car, [])
+    energy_fixture(small_drop, 4.0, 0.0, {80, 76}, 1.0)
+    other_car = car_fixture(2)
+    capacity_drive(other_car, 6.0, 5, 1)
+
+    assert {capacity, 2} = capacity_now(car)
+    assert_in_delta capacity, 92.0, 1.0e-9
+    assert {other, 1} = capacity_now(other_car)
+    assert_in_delta other, 120.0, 1.0e-9
+  end
+
+  test "the capacity now reads only the latest 100 drives with a capacity" do
+    car = car_fixture(1)
+    capacity_drive(car, 10.0, 5, 101)
+    for hours_ago <- 1..100, do: capacity_drive(car, 4.5, 5, hours_ago)
+
+    assert {capacity, 100} = capacity_now(car)
+    assert_in_delta capacity, 90.0, 1.0e-9
+  end
+
+  test "a car without a drive with a capacity has no capacity now" do
+    car = car_fixture(1)
+    battery_fixture(car, 87.5)
+    drive_fixture(car, soc: {80, 70})
+
+    assert capacity_now(car) == nil
+  end
+
+  test "the capacity of a drive does not depend on the battery row" do
+    car = car_fixture(1)
+    drive_id = capacity_drive(car, 9.0, 10, 1)
+    without_row = {kwh(drive_id).capacity_kwh, capacity_now(car)}
+
+    battery_fixture(car, 87.5)
+    assert {kwh(drive_id).capacity_kwh, capacity_now(car)} == without_row
+
+    Repo.query!(
+      "UPDATE xpengmate_battery SET usable_kwh = 50.0, source = 'measured' WHERE car_id = $1",
+      [car.id]
+    )
+
+    assert {kwh(drive_id).capacity_kwh, capacity_now(car)} == without_row
+    assert_in_delta elem(without_row, 0), 90.0, 1.0e-9
   end
 end
