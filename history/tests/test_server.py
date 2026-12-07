@@ -146,7 +146,8 @@ class ImportsWithoutCapacityTest(_ServerCase):
                     os.environ["XPENG_USABLE_BATTERY_KWH"] = value
                 for environment in await self.spawned_environments():
                     self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000001")
-                    self.assertNotIn("87.5", environment.values())
+                    # The importer inherits the service environment and adds no capacity of its own.
+                    self.assertEqual(environment.get("XPENG_USABLE_BATTERY_KWH"), value)
 
 
 class ConfigShowsEnvDefaultsTest(_ServerCase):

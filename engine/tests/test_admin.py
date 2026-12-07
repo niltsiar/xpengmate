@@ -123,6 +123,20 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
             ) as response:
                 self.assertEqual(response.status, 400)
 
+    async def test_put_config_takes_the_source_card_payload_and_refuses_a_usable_capacity(self) -> None:
+        cases = (
+            ({"source": "ha", "vin": "L1NNSGHA3SB800783"}, 200),
+            ({"source": "ha", "usable_battery_kwh": 80.0}, 400),
+        )
+        async with aiohttp.ClientSession() as session:
+            for payload, expected in cases:
+                with self.subTest(payload=payload):
+                    async with session.put(
+                        f"{self.base}/config", headers=self.headers, json=payload
+                    ) as response:
+                        self.assertEqual(response.status, expected)
+        self.assertNotIn("usable_battery_kwh", runtime.read_runtime(self.config.runtime_file))
+
     async def test_credentials_are_written_with_mode_600(self) -> None:
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -179,7 +193,7 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
 
 
 class RuntimeFileTest(unittest.TestCase):
-    def test_a_stored_usable_battery_kwh_is_ignored_and_survives_a_save(self) -> None:
+    def test_a_stored_usable_battery_kwh_is_ignored_on_load_and_does_not_block_a_save(self) -> None:
         directory = tempfile.mkdtemp(prefix="xpengmate-runtime-")
         path = os.path.join(directory, "engine.json")
         Path(path).write_text(
