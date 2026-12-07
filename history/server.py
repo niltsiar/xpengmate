@@ -321,7 +321,7 @@ class HistoryService:
         settings = self.settings
         setting_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
         vin = str(settings.get("vin") or "")
-        usable_kwh, battery_stored = self._store_usable_kwh(connection, vin, setting_kwh)
+        usable_kwh = self._store_usable_kwh(connection, vin, setting_kwh)
         if usable_kwh is None:
             if not self._usable_unset_logged:
                 _LOGGER.info(
@@ -332,39 +332,30 @@ class HistoryService:
                 self._usable_unset_logged = True
             return
         split_charge_energy.run(connection, vin, usable_kwh)
-        if battery_stored:
-            self._derive_efficiency(connection, vin)
 
-    def _store_usable_kwh(
-        self, connection: Any, vin: str, setting_kwh: float | None
-    ) -> tuple[float | None, bool]:
-        """Keep the ``xpengmate_battery`` row; return the capacity for the split and whether the row is kept.
+    def _store_usable_kwh(self, connection: Any, vin: str, setting_kwh: float | None) -> float | None:
+        """Keep the ``xpengmate_battery`` row and the efficiency factor; return the capacity for the split.
 
         While the TeslaMate migrations have not created the table, the view or the source column,
-        the split uses the setting and the row is not kept.
+        the split uses the setting and neither is kept.
         """
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         try:
             with connection.transaction(), connection.cursor() as cursor:
                 car_id = repair_drive_gaps.find_car(cursor, vin)
                 if car_id is None:
-                    return setting_kwh, True
-                return battery.store_usable_kwh(cursor, car_id, setting_kwh, now), True
+                    return setting_kwh
+                usable_kwh = battery.store_usable_kwh(cursor, car_id, setting_kwh, now)
+                if usable_kwh is not None and battery.derive_efficiency(cursor, car_id) is None:
+                    if not self._no_range_samples_logged:
+                        _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
+                        self._no_range_samples_logged = True
+                return usable_kwh
         except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
             if not self._battery_table_missing_logged:
-                _LOGGER.info("xpengmate_battery is not migrated yet: waiting for the TeslaMate migration")
+                _LOGGER.warning("xpengmate_battery is not migrated yet: waiting for the TeslaMate migration")
                 self._battery_table_missing_logged = True
-            return setting_kwh, False
-
-    def _derive_efficiency(self, connection: Any, vin: str) -> None:
-        with connection.cursor() as cursor:
-            car_id = repair_drive_gaps.find_car(cursor, vin)
-            if car_id is None:
-                return
-            derived = battery.derive_efficiency(cursor, car_id)
-            if derived is None and not self._no_range_samples_logged:
-                _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
-                self._no_range_samples_logged = True
+            return setting_kwh
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:

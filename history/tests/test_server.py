@@ -725,7 +725,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                     self.split("80")
                 self.assertEqual(
                     logs.output,
-                    ["INFO:xpengmate.history.server:xpengmate_battery is not migrated yet:"
+                    ["WARNING:xpengmate.history.server:xpengmate_battery is not migrated yet:"
                      " waiting for the TeslaMate migration"],
                 )
                 self.assertEqual(self.charge(), (8.0, 26.6))
