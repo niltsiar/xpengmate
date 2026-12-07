@@ -6,6 +6,11 @@ Consumption, Vampire Drain and Battery Health no longer depend on the car's rang
 XPENG cars show Dynamic range by default. It adapts to your recent consumption and is not linear in the battery energy, so range drop x efficiency misread the energy of a drive.
 Each drive now gets its energy from the first source that exists: measured pack voltage x current from an export, the SoC drop x the usable capacity, or the range drop x the efficiency factor.
 
+### Before you upgrade
+
+- If nothing is stored in the history card and `.env` has no `XPENG_USABLE_BATTERY_KWH`, the compose default of 87.5 kWh applied, and that default is gone. Set `XPENG_USABLE_BATTERY_KWH` or the usable battery field of the history card before you upgrade. Otherwise, until 10 drives with a measured capacity exist, the charge energy split stops and drives without an export get their energy from the range source. The history service logs a warning while no capacity applies
+- A `.env` copied from the `.env.example` of 4.5.14 holds `XPENG_USABLE_BATTERY_KWH=87.5`. Keep that line only when 87.5 kWh is the usable capacity of your pack when new. Otherwise set your own value, or remove the line to use the measured capacity
+
 ### Improvements and bug fixes
 
 - feat(energy): add the view `xpengmate_drive_kwh`, which gives the net energy of each drive from the measured, SoC or range source
@@ -15,6 +20,12 @@ Each drive now gets its energy from the first source that exists: measured pack 
 - fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
 - fix(history): enrich an export again, once, at the next sync or upload, when it was imported under older energy rules
 - fix(history): the backfill no longer caps the observed ranges of positions and charge samples at the range that the efficiency factor gives
+- fix(engine): remove the usable battery capacity setting from the engine card and the engine; set the usable capacity in the history card or with `XPENG_USABLE_BATTERY_KWH` of the history service, because a value that was set only in the engine card was never used
+- fix(history): no default usable capacity: the VIN does not tell the pack, and one model ships with packs of different sizes, so the history service, the compose file, `.env.example` and the history card no longer fall back to 87.5 kWh; set the usable capacity of the pack when new, from its specification. A stored 87.5 came from the old default: check it against Usable (now) in Battery Health
+- feat(history): without a usable capacity setting, the history service uses the capacity measured from the exports (Usable (now) of Battery Health) once 10 drives with a measured capacity exist, for the SoC source, the charge energy split and the efficiency factor; `xpengmate_battery` gets a `source` column, `setting` or `measured`
+- feat(history): a blank usable capacity in the history card clears the stored value, and `XPENG_USABLE_BATTERY_KWH` then applies when it is set. The charges already split keep the energy added from the old value, because the split handles each charge once. `cars.efficiency` keeps the old factor until the history service derives it again from a measured capacity, or, without one, until TeslaMate recalculates it after the next charge
+- fix(history): the backfill gives a charge without a position its ranges from the median full range of the positions, not from the usable capacity
+- fix(history): `import_history.py`, `export_import.py`, `api_import.py` and `backfill_teslamate.py` no longer read a usable capacity, and `--usable-kwh` is gone, because they did not use it
 
 #### Dashboards
 
@@ -23,7 +34,7 @@ Each drive now gets its energy from the first source that exists: measured pack 
 - fix(grafana): Vampire Drain uses the SoC drop x the usable capacity, with the range drop as a fallback
 - fix(grafana): the parking and missing rows of Timeline use the SoC drop x the usable capacity, with the range drop as a fallback
 - fix(grafana): the cost and consumption queries that walk the event stream (Charging Stats, Statistics, Trip) put the end of an interval before the start of the next one when both have the same time
-- fix(grafana): Usable (new) in Battery Health is the usable capacity, unless the custom capacity is above 0
+- fix(grafana): Usable (new) in Battery Health is the usable capacity setting, unless the custom capacity is above 0; a measured capacity is never Usable (new), and with one the charges no longer give Usable (new) or Usable (now)
 - fix(grafana): the custom capacity box of Battery Health is 0 by default, not 87.5, so the usable capacity applies
 - fix(grafana): Usable (now) in Battery Health is the discharge-side capacity, measured from the drive energy per 100% SoC drop of the latest 100 measured drives
 - fix(grafana): without measured drives and without a usable capacity, for example without the history service, Usable (now) is the charge energy added per 100% SoC rise of the latest 100 charges

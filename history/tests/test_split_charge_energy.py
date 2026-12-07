@@ -41,8 +41,9 @@ class SocEnergyTest(unittest.TestCase):
 
 
 class ParseUsableKwhTest(unittest.TestCase):
-    def test_only_a_positive_number_is_configured(self):
+    def test_only_a_positive_number_with_a_point_or_comma_decimal_is_configured(self):
         self.assertEqual(splitter.parse_usable_kwh("87.5"), 87.5)
+        self.assertEqual(splitter.parse_usable_kwh(" 80,5 "), 80.5)
         for value in (None, "", "abc", 0, "-3", "nan"):
             self.assertIsNone(splitter.parse_usable_kwh(value), value)
 

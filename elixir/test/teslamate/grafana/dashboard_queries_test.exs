@@ -217,6 +217,24 @@ defmodule TeslaMate.Grafana.DashboardQueriesTest do
     assert run_aux(car)["CurrentCapacity"] == nil
   end
 
+  test "a measured capacity is neither the capacity when new nor lets the charges measure it" do
+    car = car_fixture()
+    charge_fixture(car, {20, 70}, 45.0)
+
+    Repo.query!(
+      "INSERT INTO xpengmate_battery (car_id, usable_kwh, source) VALUES ($1, 85.0, 'measured')",
+      [car.id]
+    )
+
+    aux = run_aux(car)
+    assert aux["UsableNew"] == nil
+    assert aux["CurrentCapacity"] == nil
+
+    Repo.query!("UPDATE xpengmate_battery SET source = 'setting' WHERE car_id = $1", [car.id])
+
+    assert run_aux(car)["UsableNew"] == 85.0
+  end
+
   defp car_fixture do
     {:ok, car} = Log.create_car(%{efficiency: 0.15, eid: 1, vid: 1, model: "G6", vin: "vin1"})
     car

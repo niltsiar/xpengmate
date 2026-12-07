@@ -132,7 +132,7 @@ class BuildRawTest(unittest.TestCase):
 class StateTest(unittest.TestCase):
     def test_snapshot_round_trip(self) -> None:
         raw, when, _ = build_raw(PARKED)
-        state = EngineState(VIN, usable_battery_kwh=87.5)
+        state = EngineState(VIN)
         state.update_poll_status(mqtt_connected=True)
         state.set_raw_snapshot(raw, when=when)
         state.set_xos_version("5.9.5.8909")

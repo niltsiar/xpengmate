@@ -102,14 +102,52 @@ class _ServerCase(unittest.IsolatedAsyncioTestCase):
 
 
 class UploadSeededFromEnvTest(_ServerCase):
-    env = {"XPENG_VIN": "TESTVIN0000000001", "XPENG_USABLE_BATTERY_KWH": "80.0"}
+    env = {"XPENG_VIN": "TESTVIN0000000001"}
 
     async def test_vin_from_env_is_accepted_and_reaches_the_importer(self):
         response, spawn = await self.upload()
         self.assertEqual(response.status, 200)
         environment = spawn.call_args.kwargs["env"]
         self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000001")
-        self.assertEqual(environment["XPENG_USABLE_BATTERY_KWH"], "80.0")
+
+
+class _WaitingProcess:
+    async def wait(self):
+        return 1
+
+
+class ImportsWithoutCapacityTest(_ServerCase):
+    stored_config = {"mode": "api", "api_url": "https://example.invalid", "api_key": "key"}
+
+    async def spawned_environments(self):
+        environments = []
+        for patch in (
+            mock.patch.object(server, "LAST_RUN_PATH", os.path.join(self.tmp.name, "last_run.json")),
+            mock.patch.object(server, "LOG_PATH", os.path.join(self.tmp.name, "sync.log")),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        response, spawn = await self.upload()
+        self.assertEqual(response.status, 200)
+        environments.append(spawn.call_args.kwargs["env"])
+        with mock.patch.object(
+            server.asyncio, "create_subprocess_exec", return_value=_WaitingProcess()
+        ) as spawn:
+            await self.service._run_import()
+        environments.append(spawn.call_args.kwargs["env"])
+        return environments
+
+    async def test_an_unset_or_empty_capacity_reaches_no_importer_as_a_default(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                os.environ["XPENG_VIN"] = "TESTVIN0000000001"
+                os.environ.pop("XPENG_USABLE_BATTERY_KWH", None)
+                if value is not None:
+                    os.environ["XPENG_USABLE_BATTERY_KWH"] = value
+                for environment in await self.spawned_environments():
+                    self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000001")
+                    # The importer inherits the service environment and adds no capacity of its own.
+                    self.assertEqual(environment.get("XPENG_USABLE_BATTERY_KWH"), value)
 
 
 class ConfigShowsEnvDefaultsTest(_ServerCase):
@@ -121,15 +159,57 @@ class ConfigShowsEnvDefaultsTest(_ServerCase):
 
 
 class UploadStoredValueWinsTest(_ServerCase):
-    stored_config = {"vin": "TESTVIN0000000002", "usable_battery_kwh": 70}
-    env = {"XPENG_VIN": "TESTVIN0000000001", "XPENG_USABLE_BATTERY_KWH": "80.0"}
+    stored_config = {"vin": "TESTVIN0000000002"}
+    env = {"XPENG_VIN": "TESTVIN0000000001"}
 
     async def test_stored_values_win_over_env(self):
         response, spawn = await self.upload()
         self.assertEqual(response.status, 200)
         environment = spawn.call_args.kwargs["env"]
         self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000002")
-        self.assertEqual(environment["XPENG_USABLE_BATTERY_KWH"], "70")
+
+
+class ClearCapacityTest(_ServerCase):
+    stored_config = {"usable_battery_kwh": "80", "api_key": "secret"}
+
+    def stored(self):
+        with open(server.CONFIG_PATH, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    async def test_a_blank_capacity_clears_it_and_a_blank_secret_keeps_it(self):
+        for blank in (None, ""):
+            with self.subTest(blank=blank):
+                self.service._config["usable_battery_kwh"] = "80"
+                response = await self.client.put(
+                    "/config", json={"usable_battery_kwh": blank, "api_key": blank}
+                )
+                self.assertEqual(response.status, 200)
+                self.assertEqual(self.stored(), {"api_key": "secret"})
+                config = (await response.json())["config"]
+                self.assertNotIn("usable_battery_kwh", config)
+                self.assertTrue(config["api_key_set"])
+
+    async def test_a_whitespace_capacity_clears_it(self):
+        response = await self.client.put("/config", json={"usable_battery_kwh": "  "})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.stored(), {"api_key": "secret"})
+
+    async def test_a_comma_decimal_capacity_is_stored_trimmed_and_read_as_a_number(self):
+        response = await self.client.put("/config", json={"usable_battery_kwh": " 80,5 "})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.stored(), {"usable_battery_kwh": "80,5", "api_key": "secret"})
+        self.assertEqual(server.split_charge_energy.parse_usable_kwh(self.stored()["usable_battery_kwh"]), 80.5)
+
+    async def test_an_invalid_or_non_positive_capacity_is_refused_and_nothing_is_stored(self):
+        for value in ("abc", "0", "-3", 0):
+            with self.subTest(value=value):
+                response = await self.client.put(
+                    "/config", json={"usable_battery_kwh": value, "car_name": "G6"}
+                )
+                self.assertEqual(response.status, 400)
+                self.assertIn("usable_battery_kwh", (await response.json())["error"])
+                self.assertEqual(self.stored(), self.stored_config)
+                self.assertEqual(self.service._config, self.stored_config)
 
 
 class UploadWhileSyncRunsTest(_ServerCase):
@@ -401,6 +481,8 @@ class _MissingTableCursor(_PsycopgStyleCursor):
         except sqlite3.OperationalError as error:
             if str(error).startswith("no such table"):
                 raise server.psycopg.errors.UndefinedTable(str(error)) from error
+            if str(error).startswith("no such column"):
+                raise server.psycopg.errors.UndefinedColumn(str(error)) from error
             raise
 
 
@@ -551,7 +633,9 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
             CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT, efficiency REAL, updated_at TIMESTAMP);
             CREATE TABLE settings (preferred_range TEXT);
             CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
+                                            source TEXT NOT NULL DEFAULT 'setting',
                                             updated_at TIMESTAMP NOT NULL);
+            CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
             CREATE TABLE positions (
                 id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
                 rated_battery_range_km REAL, ideal_battery_range_km REAL);
@@ -563,7 +647,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
             INSERT INTO settings VALUES ('rated');
             INSERT INTO xpengmate_charge_energy_job VALUES ('2026-03-01 00:00:00');
             INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50);
-            INSERT INTO xpengmate_battery VALUES (2, 70.0, '2026-03-01 00:00:00');
+            INSERT INTO xpengmate_battery VALUES (2, 70.0, 'setting', '2026-03-01 00:00:00');
             """
         )
         # Rated full ranges 420, 437.5, 440, 450 and 480 km: median 440 km.
@@ -580,7 +664,10 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.service._split_charge_energy(_SqliteConnection(self.db))
 
     def battery_rows(self):
-        return self.db.execute("SELECT car_id, usable_kwh FROM xpengmate_battery").fetchall()
+        return self.db.execute("SELECT car_id, usable_kwh, source FROM xpengmate_battery").fetchall()
+
+    def measured_drives(self, count):
+        self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (1, 85.0, ?)", (count,))
 
     def efficiency(self):
         return self.db.execute("SELECT efficiency FROM cars WHERE id = 1").fetchone()[0]
@@ -592,9 +679,34 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
 
     def test_the_capacity_is_stored_for_the_car_and_drives_the_split_and_the_factor(self):
         self.split("80")
-        self.assertEqual(self.battery_rows(), [(1, 80.0)])
+        self.assertEqual(self.battery_rows(), [(1, 80.0, "setting")])
         self.assertEqual(self.charge(), (8.0, 26.6))
         self.assertEqual(self.efficiency(), 0.181818)  # 80 / 440
+
+    def test_without_a_setting_the_measured_capacity_drives_the_split_and_the_factor(self):
+        self.measured_drives(10)
+        for unset in (None, ""):
+            with self.subTest(unset=unset):
+                self.split(unset)
+                self.assertEqual(self.battery_rows(), [(1, 85.0, "measured")])
+                self.assertEqual(self.charge(), (8.5, 26.6))
+                self.assertEqual(self.efficiency(), 0.193182)  # 85 / 440
+
+    def test_without_a_setting_and_measured_drives_the_split_is_off_with_one_warning(self):
+        self.measured_drives(9)
+        with self.assertLogs("xpengmate.history.server", "INFO") as logs:
+            self.split(None)
+            self.split("")
+        self.assertEqual(
+            logs.output,
+            ["WARNING:xpengmate.history.server:no usable battery capacity: the charge energy split is off"
+             " and drives without an export use the range energy; set XPENG_USABLE_BATTERY_KWH or the"
+             " usable battery field of the history card, or import exports of 10 drives with a measured"
+             " capacity"],
+        )
+        self.assertEqual(self.battery_rows(), [])
+        self.assertEqual(self.charge(), (26.6, 24.0))
+        self.assertEqual(self.efficiency(), 0.5)
 
     def test_an_invalid_capacity_deletes_the_row_and_writes_no_factor(self):
         self.split("80")
@@ -603,18 +715,24 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.assertEqual(self.battery_rows(), [])
         self.assertEqual(self.efficiency(), 0.5)
 
-    def test_without_the_battery_table_the_split_runs_and_one_line_is_logged(self):
-        self.db.execute("DROP TABLE xpengmate_battery")
-        with self.assertLogs("xpengmate.history.server", "INFO") as logs:
-            self.split("80")
-            self.split("80")
-        self.assertEqual(
-            logs.output,
-            ["INFO:xpengmate.history.server:xpengmate_battery does not exist yet:"
-             " waiting for the TeslaMate migration"],
-        )
-        self.assertEqual(self.charge(), (8.0, 26.6))
-        self.assertEqual(self.efficiency(), 0.5)
+    def test_without_the_battery_table_or_its_source_column_the_split_runs_and_one_line_is_logged(self):
+        for missing in (
+            "DROP TABLE xpengmate_battery",
+            "ALTER TABLE xpengmate_battery DROP COLUMN source",
+        ):
+            with self.subTest(missing=missing):
+                self.setUp()
+                self.db.execute(missing)
+                with self.assertLogs("xpengmate.history.server", "INFO") as logs:
+                    self.split("80")
+                    self.split("80")
+                self.assertEqual(
+                    logs.output,
+                    ["WARNING:xpengmate.history.server:xpengmate_battery is not migrated yet:"
+                     " waiting for the TeslaMate migration"],
+                )
+                self.assertEqual(self.charge(), (8.0, 26.6))
+                self.assertEqual(self.efficiency(), 0.5)
 
 
 class UploadReimportsOlderExportsTest(_ServerCase):

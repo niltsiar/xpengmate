@@ -56,7 +56,7 @@ class _Connection:
 
 
 class _Store:
-    def __init__(self, dsn, vin, usable_kwh):
+    def __init__(self, dsn, vin):
         self.db = sqlite3.connect(":memory:")
         self.conn = _Connection(self.db)
         self.car_id = 1
@@ -72,7 +72,7 @@ class _Store:
 class ImportDrivesTest(unittest.TestCase):
     def setUp(self):
         with mock.patch.object(export_import, "Store", _Store):
-            self.importer = export_import.Importer("", "", 87.5)
+            self.importer = export_import.Importer("", "")
         self.db = self.importer.store.db
         self.db.executescript(
             """
@@ -149,8 +149,8 @@ class ImportExportsTest(unittest.TestCase):
         self.enrich = mock.Mock(return_value=0)
         self.energy = mock.Mock(return_value=set())
 
-        def make_store(dsn, vin, usable_kwh):
-            store = _Store(dsn, vin, usable_kwh)
+        def make_store(dsn, vin):
+            store = _Store(dsn, vin)
             store.db = self.db
             store.conn = _Connection(self.db, self.events)
             return store
@@ -201,7 +201,7 @@ class ImportExportsTest(unittest.TestCase):
         )
 
     def run_import(self, **options):
-        return export_import.import_exports("", "", 87.5, self.paths, **options)
+        return export_import.import_exports("", "", self.paths, **options)
 
     def test_a_zip_whose_enrichment_fails_is_not_recorded_and_the_run_is_not_ok(self):
         def enrich(store, path):
@@ -256,7 +256,7 @@ class ImportExportsTest(unittest.TestCase):
 
         self.assertEqual(self.rules(), {"a.zip": 0})
 
-    def test_an_old_zip_gets_coverage_and_levels_and_the_current_rules_whatever_its_drives_cover(self):
+    def write_covered_zip(self):
         # Drive 1 is covered whole; drive 2 has a 7 s hole in its 20 s, below the coverage floor.
         for drive_id, start, end in ((1, 1010, 1030), (2, 1040, 1060)):
             self.db.execute(
@@ -276,9 +276,12 @@ class ImportExportsTest(unittest.TestCase):
                 "timer,ldcu_bms_soc_disp,ldcu_dstbatdisp_dynamic,bms_battvolt,bms_battcurr\n"
                 + "".join(f"{t},{soc},300,{volt},{amp}\n" for t, soc, volt, amp in rows),
             )
-        self.record("a.zip", 0)
         self.timers = (1000, 1099)
         self.energy.side_effect = self.real_energy
+
+    def test_an_old_zip_gets_coverage_and_levels_and_the_current_rules_whatever_its_drives_cover(self):
+        self.write_covered_zip()
+        self.record("a.zip", 0)
 
         summary = self.run_import()
 
@@ -288,6 +291,24 @@ class ImportExportsTest(unittest.TestCase):
             self.db.execute("SELECT drive_id, soc_start, soc_end, coverage FROM xpengmate_drive_energy").fetchall(),
             [(1, 80, 80, 1.0)],
         )
+
+    def test_the_command_stores_measured_energy_with_the_capacity_unset_or_empty(self):
+        for unset in (None, ""):
+            with self.subTest(unset=unset):
+                for table in ("xpengmate_drive_energy", "drives", "xpengmate_export_imports"):
+                    self.db.execute(f"DELETE FROM {table}")
+                self.write_covered_zip()
+                environment = {} if unset is None else {"XPENG_USABLE_BATTERY_KWH": unset}
+                with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(io.StringIO()), \
+                        self.assertLogs("xpengmate", "INFO"):
+                    if unset is None:
+                        os.environ.pop("XPENG_USABLE_BATTERY_KWH", None)
+                    result = export_import.main(["--database-url", "x", "--vin", "v", *self.paths])
+                self.assertEqual(result, 0)
+                self.assertEqual(
+                    self.db.execute("SELECT drive_id, coverage FROM xpengmate_drive_energy").fetchall(),
+                    [(1, 1.0)],
+                )
 
     def test_a_drive_two_zips_both_cover_counts_once_in_the_summary(self):
         self.energy.side_effect = [{1, 2}, {2, 3}]

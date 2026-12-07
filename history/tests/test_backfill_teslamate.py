@@ -136,7 +136,7 @@ class BackfillRunTest(unittest.TestCase):
         with mock.patch.object(
             backfill.psycopg, "connect", return_value=_PostgresOnSqliteConnection(self.db)
         ), mock.patch.object(backfill.Backfill, "link_positions_and_locations"):  # its DISTINCT ON has no SQLite form
-            backfill.Backfill("postgres://test", "TESTVIN", 87.5, geocode=False).run(None)
+            backfill.Backfill("postgres://test", "TESTVIN", geocode=False).run(None)
 
     def ranges(self):
         return self.db.execute(
@@ -160,6 +160,25 @@ class BackfillRunTest(unittest.TestCase):
         self.db.execute("UPDATE cars SET efficiency = 0.5")
         self.run_backfill()
         self.assertEqual(self.efficiency(), 0.5)
+
+    def test_without_a_capacity_or_a_factor_a_charge_gets_ranges_from_the_median_full_range(self):
+        self.db.execute("DELETE FROM xpengmate_battery")
+        self.db.execute("UPDATE cars SET efficiency = NULL")
+        self.db.execute(
+            "INSERT INTO charging_processes (id, car_id, start_battery_level, end_battery_level)"
+            " VALUES (2, 1, 20, 70)"
+        )
+        with mock.patch.object(
+            backfill.psycopg, "connect", return_value=_PostgresOnSqliteConnection(self.db)
+        ):
+            backfill.Backfill("postgres://test", "TESTVIN", geocode=False).fill_charge_ranges_from_soc()
+        self.assertEqual(
+            self.db.execute(
+                "SELECT start_rated_range_km, end_rated_range_km, start_ideal_range_km, end_ideal_range_km"
+                " FROM charging_processes WHERE id = 2"
+            ).fetchone(),
+            (88.0, 308.0, 88.0, 308.0),  # 20% and 70% of 440 km
+        )
 
 
 class BoundaryGeofenceTest(unittest.TestCase):
@@ -290,6 +309,19 @@ class BoundaryGeofenceTest(unittest.TestCase):
         self.charge(1, NEAR)
         self.fill()
         self.assertEqual(self.charge_row("geofence_id", "cost"), (1, None))
+
+    def test_dry_run_runs_with_the_capacity_unset_or_empty(self):
+        self.db.commit()
+        connection = _PsycopgStyleConnection(self.db)
+        arguments = ["--dry-run", "--database-url", "postgres://test", "--vin", "TESTVIN"]
+        for environment in ({}, {"XPENG_USABLE_BATTERY_KWH": ""}):
+            with self.subTest(environment=environment):
+                with mock.patch.dict(backfill.os.environ, environment), \
+                        mock.patch.object(backfill.psycopg, "connect", return_value=connection), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    if not environment:
+                        backfill.os.environ.pop("XPENG_USABLE_BATTERY_KWH", None)
+                    self.assertEqual(backfill.main(arguments), 0)
 
     def test_dry_run_prints_the_changes_and_writes_nothing(self):
         self.geofence(1, CENTER, 60)
