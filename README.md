@@ -357,7 +357,7 @@ the value the history service uses: the stored value, else
 later change of `XPENG_USABLE_BATTERY_KWH` applies only after you clear the
 field. A blank field clears the stored value, and `XPENG_USABLE_BATTERY_KWH`
 then applies when it is set. Without a setting, the history service uses the
-capacity measured from the exports, once 10 measured drives with a capacity
+capacity measured from the exports, once 10 drives with a measured capacity
 exist: the "Usable (now)" of Battery Health, sum(net energy) x 100 / sum(SoC
 drop) over the latest 100 of those drives. The history service keeps the
 capacity in the table `xpengmate_battery` with the source `setting` or
@@ -366,6 +366,20 @@ a `setting` row as "Usable (new)". Without the row, the view has no `soc`
 source, the history service does not write the efficiency factor, and a drive
 without an export gets its energy from the `range` source, which Dynamic range
 makes wrong.
+
+**Upgrade from 4.5.14 or older.** Before you upgrade, check where the usable
+capacity comes from:
+
+* Nothing stored in the history card and no `XPENG_USABLE_BATTERY_KWH` in
+  `.env`: the compose default of 87.5 kWh applied, and that default is gone.
+  Set `XPENG_USABLE_BATTERY_KWH` or the history card before you upgrade.
+  Otherwise, until 10 drives with a measured capacity exist, the charge energy
+  split stops and a drive without an export gets its energy from the `range`
+  source.
+* A `.env` copied from the `.env.example` of 4.5.14 holds
+  `XPENG_USABLE_BATTERY_KWH=87.5`. Keep that line only when 87.5 kWh is the
+  usable capacity of your pack when new. Otherwise set your own value, or
+  remove the line to use the measured capacity.
 
 **Efficiency factor.** While the history service has a usable capacity, it
 owns `cars.efficiency`. It is the usable capacity divided by the median full

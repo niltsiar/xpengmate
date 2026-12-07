@@ -324,9 +324,11 @@ class HistoryService:
         usable_kwh = self._store_usable_kwh(connection, vin, setting_kwh)
         if usable_kwh is None:
             if not self._usable_unset_logged:
-                _LOGGER.info(
-                    "charge energy split is off: set XPENG_USABLE_BATTERY_KWH,"
-                    " or import exports of %d measured drives",
+                _LOGGER.warning(
+                    "no usable battery capacity: the charge energy split is off and drives without"
+                    " an export use the range energy; set XPENG_USABLE_BATTERY_KWH or the usable"
+                    " battery field of the history card, or import exports of %d drives with a"
+                    " measured capacity",
                     battery.MIN_MEASURED_DRIVES,
                 )
                 self._usable_unset_logged = True

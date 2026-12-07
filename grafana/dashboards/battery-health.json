@@ -44,7 +44,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "Usable (new) is the custom capacity when above 0, else the usable capacity set in the history service (the usable capacity of the pack when new, from its specification), else, when the history service has no capacity for the car, the median of charge energy added / SoC increase. Without the setting, the history service uses Usable (now) from the measured drives as the capacity once 10 measured drives qualify; Usable (new) then stays empty, because that capacity cannot be its own reference. Usable (now) has two sources. From measured drives: energy measured out of the pack per 100% SoC, sum(drive energy) / sum(SoC drop) over the latest 100 measured drives with at least a 5% drop and 98% export coverage. From charges, only when no measured drive qualifies and the history service has no capacity for the car (for example without the history service): sum(charge energy added) / sum(SoC increase) over the latest 100 charges with at least a 5% rise. With a capacity, the history service calculates the charge energy from the SoC rise, so the charges cannot measure the capacity. Empty when no source gives a value. Difference = now - new.",
+      "description": "Usable (new) is the custom capacity when above 0, else the usable capacity set in the history service (the usable capacity of the pack when new, from its specification), else, when the history service has no capacity for the car, the median of charge energy added / SoC increase. Without the setting, the history service uses Usable (now) from the measured drives as the capacity once 10 drives with a measured capacity exist; Usable (new) then stays empty, because that capacity cannot be its own reference. Usable (now) has two sources. From measured drives: energy measured out of the pack per 100% SoC, sum(drive energy) / sum(SoC drop) over the latest 100 measured drives with at least a 5% drop and 98% export coverage. From charges, only when no measured drive qualifies and the history service has no capacity for the car (for example without the history service): sum(charge energy added) / sum(SoC increase) over the latest 100 charges with at least a 5% rise. With a capacity, the history service calculates the charge energy from the SoC rise, so the charges cannot measure the capacity. Empty when no source gives a value. Difference = now - new.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1189,7 +1189,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "This is the efficiency factor XpengMate uses to turn range into energy. When a usable capacity is set, the history service derives it from the observed range and SoC of the positions, and TeslaMate does not change it. Without a usable capacity, TeslaMate derives it from battery charges.\nThis information can be seen in more detail on the \"Efficiency\" dashboard.",
+      "description": "This is the efficiency factor XpengMate uses to turn range into energy. When the history service has a usable capacity, set or measured, it derives the factor from the observed range and SoC of the positions, and TeslaMate does not change it. Without one, TeslaMate derives it from battery charges.\nThis information can be seen in more detail on the \"Efficiency\" dashboard.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1747,7 +1747,7 @@
           "text": "0",
           "value": "0"
         },
-        "description": "Set the capacity of your car battery when it was new, in case you started using XpengMate after a while of having it. If not, leave it at 0: the dashboard uses the usable capacity set in the history service, else an estimate from the charges logged in XpengMate",
+        "description": "Set the capacity of your car battery when it was new, in case you started using XpengMate after a while of having it. If not, leave it at 0: the dashboard uses the usable capacity set in the history service. With a measured capacity, Usable (new) stays empty until this box or the setting gives a value. The estimate from the charges logged in XpengMate applies only when the history service has no capacity for the car",
         "label": "Custom Battery Capacity (kWh) when new",
         "name": "custom_kwh_new",
         "options": [

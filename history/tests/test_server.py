@@ -691,15 +691,17 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                 self.assertEqual(self.charge(), (8.5, 26.6))
                 self.assertEqual(self.efficiency(), 0.193182)  # 85 / 440
 
-    def test_without_a_setting_and_measured_drives_the_split_is_off_with_one_line(self):
+    def test_without_a_setting_and_measured_drives_the_split_is_off_with_one_warning(self):
         self.measured_drives(9)
         with self.assertLogs("xpengmate.history.server", "INFO") as logs:
             self.split(None)
             self.split("")
         self.assertEqual(
             logs.output,
-            ["INFO:xpengmate.history.server:charge energy split is off: set XPENG_USABLE_BATTERY_KWH,"
-             " or import exports of 10 measured drives"],
+            ["WARNING:xpengmate.history.server:no usable battery capacity: the charge energy split is off"
+             " and drives without an export use the range energy; set XPENG_USABLE_BATTERY_KWH or the"
+             " usable battery field of the history card, or import exports of 10 drives with a measured"
+             " capacity"],
         )
         self.assertEqual(self.battery_rows(), [])
         self.assertEqual(self.charge(), (26.6, 24.0))
