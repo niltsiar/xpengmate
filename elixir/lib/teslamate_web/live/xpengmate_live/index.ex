@@ -28,6 +28,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         loading: true,
         hydrating: false,
         pending_save: false,
+        history_loaded: false,
         engine: nil,
         history: nil,
         exports: nil,
@@ -242,11 +243,15 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
-      # A blank secret keeps the stored one; a blank capacity (nil) clears it.
-      |> Map.put(
-        "usable_battery_kwh",
-        if(params["usable_battery_kwh"] != "", do: params["usable_battery_kwh"])
-      )
+
+    # A blank secret keeps the stored one; a blank capacity (nil) clears it,
+    # but only in a form filled from the stored config.
+    payload =
+      case {params["usable_battery_kwh"], socket.assigns.history_loaded} do
+        {blank, false} when blank in [nil, ""] -> payload
+        {blank, true} when blank in [nil, ""] -> Map.put(payload, "usable_battery_kwh", nil)
+        {usable_kwh, _loaded} -> Map.put(payload, "usable_battery_kwh", usable_kwh)
+      end
 
     case Client.put_history_config(payload) do
       {:ok, _} ->
@@ -350,7 +355,9 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       if source, do: assign(socket, source_form: to_form(source, as: :source)), else: socket
     end)
     |> then(fn socket ->
-      if history, do: assign(socket, history_form: to_form(history, as: :history)), else: socket
+      if history,
+        do: assign(socket, history_form: to_form(history, as: :history), history_loaded: true),
+        else: socket
     end)
     |> assign(hydrating: true, pending_save: false)
   end

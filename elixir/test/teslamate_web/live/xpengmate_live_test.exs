@@ -202,6 +202,37 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
         end
       end
     end
+
+    test "a blank capacity does not clear the stored one when the history config never loaded",
+         %{conn: conn} do
+      test_pid = self()
+
+      mock =
+        {Client, [],
+         [
+           engine_status: fn -> {:error, "service unreachable"} end,
+           history_status: fn -> {:error, "service unreachable"} end,
+           exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+           dataact_status: fn -> {:error, :not_configured} end,
+           put_history_config: fn payload ->
+             send(test_pid, {:history_config, payload})
+             {:ok, %{}}
+           end
+         ]}
+
+      with_mocks [mock] do
+        assert {:ok, view, _html} = live(conn, "/xpengmate")
+
+        for {typed, expected} <- [{"", :error}, {"67.8", {:ok, "67.8"}}] do
+          view
+          |> form("#history-form", history: %{usable_battery_kwh: typed})
+          |> render_submit()
+
+          assert_received {:history_config, payload}
+          assert Map.fetch(payload, "usable_battery_kwh") == expected
+        end
+      end
+    end
   end
 
   defp refresh_timer(view), do: :sys.get_state(view.pid).socket.assigns.refresh_timer
