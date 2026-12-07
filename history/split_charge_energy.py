@@ -50,7 +50,12 @@ SCHEMA = (
 
 
 def parse_usable_kwh(value: Any) -> float | None:
-    """The configured usable capacity, or None when it is unset or not a positive number."""
+    """The configured usable capacity, or None when it is unset or not a positive number.
+
+    A comma is read as the decimal separator.
+    """
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".")
     try:
         kwh = float(value)
     except (TypeError, ValueError):
