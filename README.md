@@ -342,8 +342,10 @@ consumption of Drives, Trip, Timeline and the drive details reads
 `net_kwh_known`, so those drives show no value.
 
 **Coverage** is the share of the drive duration that the export covers. A drive
-gets measured energy at a coverage of 90% or more. The battery capacity of
-Battery Health uses only measured drives with a coverage of 98% or more.
+gets measured energy at a coverage of 90% or more. The energy of the drive time
+outside the covered share is not counted. On real exports that time is less
+than 2 s per drive. The battery capacity of Battery Health uses only measured
+drives with a coverage of 98% or more.
 
 **Usable capacity.** Set `XPENG_USABLE_BATTERY_KWH` in `.env`, or the *Usable
 battery (kWh)* field of the history card on `/xpengmate`. The default is 87.5
