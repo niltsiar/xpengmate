@@ -319,32 +319,42 @@ class HistoryService:
 
     def _split_charge_energy(self, connection: Any) -> None:
         settings = self.settings
-        usable_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
-        if usable_kwh is None and not self._usable_unset_logged:
-            _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
-            self._usable_unset_logged = True
+        setting_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
         vin = str(settings.get("vin") or "")
-        battery_stored = self._store_usable_kwh(connection, vin, usable_kwh)
+        usable_kwh, battery_stored = self._store_usable_kwh(connection, vin, setting_kwh)
         if usable_kwh is None:
+            if not self._usable_unset_logged:
+                _LOGGER.info(
+                    "charge energy split is off: set XPENG_USABLE_BATTERY_KWH,"
+                    " or import exports of %d measured drives",
+                    battery.MIN_MEASURED_DRIVES,
+                )
+                self._usable_unset_logged = True
             return
         split_charge_energy.run(connection, vin, usable_kwh)
         if battery_stored:
             self._derive_efficiency(connection, vin)
 
-    def _store_usable_kwh(self, connection: Any, vin: str, usable_kwh: float | None) -> bool:
-        """Keep the ``xpengmate_battery`` row; False while the TeslaMate migration has not created its table."""
+    def _store_usable_kwh(
+        self, connection: Any, vin: str, setting_kwh: float | None
+    ) -> tuple[float | None, bool]:
+        """Keep the ``xpengmate_battery`` row; return the capacity for the split and whether the row is kept.
+
+        While the TeslaMate migrations have not created the table, the view or the source column,
+        the split uses the setting and the row is not kept.
+        """
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         try:
             with connection.transaction(), connection.cursor() as cursor:
                 car_id = repair_drive_gaps.find_car(cursor, vin)
-                if car_id is not None:
-                    battery.store_usable_kwh(cursor, car_id, usable_kwh, now)
-        except psycopg.errors.UndefinedTable:
+                if car_id is None:
+                    return setting_kwh, True
+                return battery.store_usable_kwh(cursor, car_id, setting_kwh, now), True
+        except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
             if not self._battery_table_missing_logged:
-                _LOGGER.info("xpengmate_battery does not exist yet: waiting for the TeslaMate migration")
+                _LOGGER.info("xpengmate_battery is not migrated yet: waiting for the TeslaMate migration")
                 self._battery_table_missing_logged = True
-            return False
-        return True
+            return setting_kwh, False
 
     def _derive_efficiency(self, connection: Any, vin: str) -> None:
         with connection.cursor() as cursor:
@@ -429,6 +439,9 @@ class HistoryService:
             )
         for key, value in update.items():
             if value in (None, ""):
+                # A blank secret keeps the stored one; a blank capacity clears it.
+                if key == "usable_battery_kwh":
+                    self._config.pop(key, None)
                 continue
             self._config[key] = value
         write_json(CONFIG_PATH, self._config)
@@ -591,9 +604,6 @@ class HistoryService:
             {
                 "XPENGMATE_DATABASE_URL": DATABASE_URL,
                 "XPENG_VIN": str(settings.get("vin") or ""),
-                "XPENG_USABLE_BATTERY_KWH": str(
-                    settings.get("usable_battery_kwh") or "87.5"
-                ),
                 "PYTHONUNBUFFERED": "1",
             }
         )
@@ -737,9 +747,6 @@ class HistoryService:
             {
                 "XPENGMATE_DATABASE_URL": DATABASE_URL,
                 "XPENG_VIN": str(settings.get("vin") or ""),
-                "XPENG_USABLE_BATTERY_KWH": str(
-                    settings.get("usable_battery_kwh") or "87.5"
-                ),
                 "XPENG_CAR_NAME": str(settings.get("car_name") or "XPeng"),
                 "XPENG_EXPORT_ZIP": str(self._config.get("export_zip") or ""),
                 "PYTHONUNBUFFERED": "1",

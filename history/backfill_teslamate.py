@@ -169,10 +169,9 @@ def _epoch(value: dt.datetime | None) -> int | None:
 
 
 class Backfill:
-    def __init__(self, dsn: str, vin: str, usable_kwh: float, *, geocode: bool = True) -> None:
+    def __init__(self, dsn: str, vin: str, *, geocode: bool = True) -> None:
         self.conn = psycopg.connect(dsn, autocommit=False)
         self.vin = vin
-        self.usable_kwh = usable_kwh
         self.geocode = geocode
         with self.conn.cursor() as cur:
             cur.execute("SELECT id FROM cars WHERE vin = %s", (vin,))
@@ -452,16 +451,14 @@ class Backfill:
     def fill_charge_ranges_from_soc(self) -> None:
         """Last resort for a charging session with no position inside it.
 
-        Convert its battery levels with the derived full range; the charge
-        panels only need a plausible start/end rated range, and a session that
-        is otherwise invisible is worse than an estimated one.
+        Convert its battery levels with the median full range of the positions;
+        the charge panels only need a plausible start/end rated range, and a
+        session that is otherwise invisible is worse than an estimated one.
         """
         with self.conn.cursor() as cur:
-            cur.execute("SELECT efficiency FROM cars WHERE id = %s", (self.car_id,))
-            row = cur.fetchone()
-        if not row or not row[0]:
+            full_range = battery.median_full_range_km(cur, self.car_id)
+        if full_range is None:
             return
-        full_range = self.usable_kwh / float(row[0])
         with self.conn.cursor() as cur:
             cur.execute(
                 """
@@ -889,7 +886,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("zips", nargs="*")
     parser.add_argument("--database-url", default=os.environ.get("XPENGMATE_DATABASE_URL", ""))
     parser.add_argument("--vin", default=os.environ.get("XPENG_VIN", ""))
-    parser.add_argument("--usable-kwh", default=os.environ.get("XPENG_USABLE_BATTERY_KWH", "87.5"))
     parser.add_argument("--exports-dir", default=os.environ.get("HISTORY_EXPORT_DIR", ""))
     parser.add_argument("--no-geocode", action="store_true")
     parser.add_argument(
@@ -908,12 +904,7 @@ def main(argv: list[str] | None = None) -> int:
     merged = None
     if not args.dry_run:
         merged = parse_files(args.zips) if args.zips else load_uploaded(args.exports_dir)
-    backfill = Backfill(
-        args.database_url,
-        args.vin,
-        float(args.usable_kwh),
-        geocode=not args.no_geocode,
-    )
+    backfill = Backfill(args.database_url, args.vin, geocode=not args.no_geocode)
     if args.dry_run:
         for change in backfill.link_geofences_and_costs(dry_run=True):
             print(json.dumps({"dry_run": True, **change}, default=str))

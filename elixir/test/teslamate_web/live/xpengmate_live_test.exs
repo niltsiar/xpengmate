@@ -15,6 +15,20 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
      ]}
   end
 
+  defp history_mock(config, test_pid) do
+    {Client, [],
+     [
+       engine_status: fn -> {:error, "service unreachable"} end,
+       history_status: fn -> {:ok, %{"configured" => false, "config" => config}} end,
+       exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+       dataact_status: fn -> {:error, :not_configured} end,
+       put_history_config: fn payload ->
+         send(test_pid, {:history_config, payload})
+         {:ok, %{}}
+       end
+     ]}
+  end
+
   defp backlog(count, covered_until) do
     %{
       "running" => false,
@@ -157,6 +171,35 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
 
         assert_received {:engine_config, payload}
         assert payload == %{"source" => "ha", "vin" => "L1NNSGHA3SB800783"}
+      end
+    end
+  end
+
+  describe "history form" do
+    test "shows the stored usable capacity, or a blank field when none is stored", %{conn: conn} do
+      for {config, shown} <- [{%{"usable_battery_kwh" => 80.0}, "80.0"}, {%{}, ""}] do
+        with_mocks [history_mock(config, self())] do
+          assert {:ok, _view, html} = live(conn, "/xpengmate")
+
+          assert [%{"value" => ^shown}] =
+                   attrs(html, "#history-form [name='history[usable_battery_kwh]']")
+        end
+      end
+    end
+
+    test "a blank usable capacity is sent as nil to clear it, other blank fields are dropped",
+         %{conn: conn} do
+      with_mocks [history_mock(%{"usable_battery_kwh" => 80.0}, self())] do
+        assert {:ok, view, _html} = live(conn, "/xpengmate")
+
+        for {typed, sent} <- [{"", nil}, {"67.8", "67.8"}] do
+          view
+          |> form("#history-form", history: %{usable_battery_kwh: typed})
+          |> render_submit()
+
+          assert_received {:history_config, payload}
+          assert payload == %{"mode" => "api", "usable_battery_kwh" => sent}
+        end
       end
     end
   end
