@@ -351,7 +351,11 @@ drives with a coverage of 98% or more.
 specification, in the *Usable battery (kWh)* field of the history card on
 `/xpengmate`, or as `XPENG_USABLE_BATTERY_KWH` in `.env`. There is no default:
 the VIN does not tell the pack, and one model ships with packs of different
-sizes. A blank field clears the stored value, and `XPENG_USABLE_BATTERY_KWH`
+sizes. The field accepts a point or a comma as the decimal separator. It shows
+the value the history service uses: the stored value, else
+`XPENG_USABLE_BATTERY_KWH`. A save of the card stores the shown value, so a
+later change of `XPENG_USABLE_BATTERY_KWH` applies only after you clear the
+field. A blank field clears the stored value, and `XPENG_USABLE_BATTERY_KWH`
 then applies when it is set. Without a setting, the history service uses the
 capacity measured from the exports, once 10 measured drives with a capacity
 exist: the "Usable (now)" of Battery Health, sum(net energy) x 100 / sum(SoC

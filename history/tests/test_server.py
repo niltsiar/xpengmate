@@ -188,6 +188,28 @@ class ClearCapacityTest(_ServerCase):
                 self.assertNotIn("usable_battery_kwh", config)
                 self.assertTrue(config["api_key_set"])
 
+    async def test_a_whitespace_capacity_clears_it(self):
+        response = await self.client.put("/config", json={"usable_battery_kwh": "  "})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.stored(), {"api_key": "secret"})
+
+    async def test_a_comma_decimal_capacity_is_stored_trimmed_and_read_as_a_number(self):
+        response = await self.client.put("/config", json={"usable_battery_kwh": " 80,5 "})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.stored(), {"usable_battery_kwh": "80,5", "api_key": "secret"})
+        self.assertEqual(server.split_charge_energy.parse_usable_kwh(self.stored()["usable_battery_kwh"]), 80.5)
+
+    async def test_an_invalid_or_non_positive_capacity_is_refused_and_nothing_is_stored(self):
+        for value in ("abc", "0", "-3", 0):
+            with self.subTest(value=value):
+                response = await self.client.put(
+                    "/config", json={"usable_battery_kwh": value, "car_name": "G6"}
+                )
+                self.assertEqual(response.status, 400)
+                self.assertIn("usable_battery_kwh", (await response.json())["error"])
+                self.assertEqual(self.stored(), self.stored_config)
+                self.assertEqual(self.service._config, self.stored_config)
+
 
 class UploadWhileSyncRunsTest(_ServerCase):
     env = {"XPENG_VIN": "TESTVIN0000000001"}

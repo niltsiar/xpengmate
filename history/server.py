@@ -437,6 +437,13 @@ class HistoryService:
             return web.json_response(
                 {"error": f"unknown settings: {', '.join(sorted(unknown))}"}, status=400
             )
+        usable = update.get("usable_battery_kwh")
+        if isinstance(usable, str):
+            usable = update["usable_battery_kwh"] = usable.strip()
+        if usable not in (None, "") and split_charge_energy.parse_usable_kwh(usable) is None:
+            return web.json_response(
+                {"error": "usable_battery_kwh must be a positive number of kWh, or blank"}, status=400
+            )
         for key, value in update.items():
             if value in (None, ""):
                 # A blank secret keeps the stored one; a blank capacity clears it.
