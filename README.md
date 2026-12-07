@@ -334,6 +334,13 @@ efficiency factor misreads the consumption. The WLTP, CLTC and NEDC range types
 are linear, so the `range` source works with them. The `measured` and `soc`
 sources do not depend on the range type.
 
+**Per-drive consumption.** The view has two energy columns. `net_kwh` is the
+energy of every drive, and the totals read it. `net_kwh_known` is NULL for a
+`soc` drive with a SoC drop below 3%, because the integer SoC is too coarse for
+one drive, and for a `range` drive with a range drop of 0. The per-drive
+consumption of Drives, Trip, Timeline and the drive details reads
+`net_kwh_known`, so those drives show no value.
+
 **Coverage** is the share of the drive duration that the export covers. A drive
 gets measured energy at a coverage of 90% or more. The battery capacity of
 Battery Health uses only measured drives with a coverage of 98% or more.

@@ -167,19 +167,28 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     assert %{source: "soc", net_kwh: +0.0} = kwh(drive_id)
   end
 
-  test "the known net energy is NULL only for a SoC or range drop of 0" do
+  test "the known net energy is NULL for a soc drop below 3 and a range drop of 0" do
     car = car_fixture(1)
     battery_fixture(car, 87.5)
     soc_zero = drive_fixture(car, soc: {70, 70})
-    soc_drop = drive_fixture(car, soc: {80, 70})
+    soc_two = drive_fixture(car, soc: {72, 70})
+    soc_three = drive_fixture(car, soc: {73, 70})
+    measured_one = drive_fixture(car, soc: {70, 69})
+    energy_fixture(measured_one, 1.0, 0.5)
     measured_zero = drive_fixture(car, soc: {70, 70})
     energy_fixture(measured_zero, 1.0, 1.0)
-    range_zero = drive_fixture(car_fixture(2, 0.15), rated: {300, 300})
+    range_car = car_fixture(2, 0.15)
+    range_one = drive_fixture(range_car, soc: {70, 69}, rated: {300, 290})
+    range_zero = drive_fixture(range_car, rated: {300, 300})
 
     assert %{source: "soc", net_kwh: +0.0, net_kwh_known: nil} = kwh(soc_zero)
-    assert %{source: "range", net_kwh: +0.0, net_kwh_known: nil} = kwh(range_zero)
+    assert %{source: "soc", net_kwh_known: nil} = row = kwh(soc_two)
+    assert_in_delta row.net_kwh, 1.75, 1.0e-9
+    assert_in_delta kwh(soc_three).net_kwh_known, 2.625, 1.0e-9
+    assert %{source: "measured", net_kwh_known: 0.5} = kwh(measured_one)
     assert %{source: "measured", net_kwh_known: +0.0} = kwh(measured_zero)
-    assert_in_delta kwh(soc_drop).net_kwh_known, 8.75, 1.0e-9
+    assert %{source: "range", net_kwh_known: 1.5} = kwh(range_one)
+    assert %{source: "range", net_kwh: +0.0, net_kwh_known: nil} = kwh(range_zero)
   end
 
   test "the capacity needs a measured drive with a SoC drop of 5 or more and 98% coverage" do

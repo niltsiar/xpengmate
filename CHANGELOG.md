@@ -9,6 +9,7 @@ Each drive now gets its energy from the first source that exists: measured pack 
 ### Improvements and bug fixes
 
 - feat(energy): add the view `xpengmate_drive_kwh`, which gives the net energy of each drive from the measured, SoC or range source
+- feat(energy): the per-drive consumption is NULL for a drive with a SoC drop below 3% from the SoC source, or a range drop of 0 from the range source; the totals keep the energy of every drive
 - feat(history): store the SoC and the coverage with the drive energy of an export
 - feat(history): keep the usable capacity in the database, so the dashboards and TeslaMate read it
 - fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
