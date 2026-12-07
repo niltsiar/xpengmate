@@ -1,5 +1,38 @@
 # Changelog
 
+## [4.5.15] - 2026-12-07
+
+Consumption, Vampire Drain and Battery Health no longer depend on the car's range estimate.
+XPENG cars show Dynamic range by default. It adapts to your recent consumption and is not linear in the battery energy, so range drop x efficiency misread the energy of a drive.
+Each drive now gets its energy from the first source that exists: measured pack voltage x current from an export, the SoC drop x the usable capacity, or the range drop x the efficiency factor.
+
+### Improvements and bug fixes
+
+- feat(energy): add the view `xpengmate_drive_kwh`, which gives the net energy of each drive from the measured, SoC or range source
+- feat(energy): the per-drive consumption is NULL for a drive with a SoC drop below 3% from the SoC source, or a range drop of 0 from the range source; the totals keep the energy of every drive
+- feat(history): store the SoC and the coverage with the drive energy of an export
+- feat(history): keep the usable capacity in the database, so the dashboards and TeslaMate read it
+- fix(history): derive `cars.efficiency` from the observed range and SoC and the usable capacity, and no longer let TeslaMate recalculate it for a car that has a usable capacity
+- fix(history): enrich an export again, once, at the next sync or upload, when it was imported under older energy rules
+- fix(history): the backfill no longer caps the observed ranges of positions and charge samples at the range that the efficiency factor gives
+
+#### Dashboards
+
+- fix(grafana): Consumption (net), Consumption (gross), the drive details, Drives, Drive Stats, Statistics, Trip, Timeline and Overview read the drive energy of the view
+- fix(grafana): gross consumption is the net drive energy x the charging-loss factor
+- fix(grafana): Vampire Drain uses the SoC drop x the usable capacity, with the range drop as a fallback
+- fix(grafana): the parking and missing rows of Timeline use the SoC drop x the usable capacity, with the range drop as a fallback
+- fix(grafana): the cost and consumption queries that walk the event stream (Charging Stats, Statistics, Trip) put the end of an interval before the start of the next one when both have the same time
+- fix(grafana): Usable (new) in Battery Health is the usable capacity, unless the custom capacity is above 0
+- fix(grafana): the custom capacity box of Battery Health is 0 by default, not 87.5, so the usable capacity applies
+- fix(grafana): Usable (now) in Battery Health is the discharge-side capacity, measured from the drive energy per 100% SoC drop of the latest 100 measured drives
+- fix(grafana): without measured drives and without a usable capacity, for example without the history service, Usable (now) is the charge energy added per 100% SoC rise of the latest 100 charges
+- docs(grafana): describe the sources of the efficiency factor and of the consumption panels
+
+#### Build, CI, internal
+
+- test(grafana): plan every dashboard query with EXPLAIN against the migrated schema in `mix test`
+
 ## [4.5.0] - 2026-11-17
 
 TeslaMate now publishes the car's VIN over MQTT and shows it as the serial number in the Home Assistant device info, and we use the latest Grafana (13.3.1).

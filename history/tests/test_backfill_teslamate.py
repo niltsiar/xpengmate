@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import sqlite3
 import unittest
 from datetime import datetime
@@ -12,6 +13,7 @@ import backfill_teslamate as backfill
 from test_repair_drive_gaps import _PsycopgStyleCursor
 
 sqlite3.register_adapter(Decimal, str)
+sqlite3.register_adapter(datetime, lambda value: value.isoformat(" "))
 
 SCHEMA = """
 CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT);
@@ -56,6 +58,108 @@ class _PsycopgStyleConnection:
 
     def rollback(self):
         self._db.rollback()
+
+
+class _PostgresOnSqliteCursor(_ContextCursor):
+    """Rewrites the PostgreSQL forms of ``Backfill.run`` into SQLite."""
+
+    REWRITES = (
+        (re.compile(r"::\w+"), ""),
+        (re.compile(r"extract\(epoch FROM "), "unixepoch("),
+        (re.compile(r"UPDATE (\w+) (\w+) SET"), r"UPDATE \1 AS \2 SET"),
+    )
+
+    def execute(self, sql, params=()):
+        for pattern, replacement in self.REWRITES:
+            sql = pattern.sub(replacement, sql)
+        super().execute(sql, params)
+
+
+class _PostgresOnSqliteConnection(_PsycopgStyleConnection):
+    def cursor(self):
+        return _PostgresOnSqliteCursor(self._db.cursor())
+
+
+class BackfillRunTest(unittest.TestCase):
+    # At SoC 50: full ranges 420, 430, 450 and 480 km, median 440 km.
+    RANGES = (210.0, 215.0, 225.0, 240.0)
+    FACTOR = 0.198864  # 87.5 / 440
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript(
+            """
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT, efficiency REAL, updated_at TIMESTAMP);
+            CREATE TABLE settings (preferred_range TEXT);
+            CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL, updated_at TIMESTAMP);
+            CREATE TABLE geofences (
+                id INTEGER PRIMARY KEY, latitude REAL, longitude REAL, radius REAL,
+                billing_type TEXT, cost_per_unit REAL, session_fee REAL);
+            CREATE TABLE positions (
+                id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, latitude REAL, longitude REAL,
+                battery_level INTEGER, usable_battery_level INTEGER, rated_battery_range_km REAL,
+                ideal_battery_range_km REAL, est_battery_range_km REAL, odometer REAL, drive_id INTEGER);
+            CREATE TABLE drives (
+                id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP,
+                start_position_id INTEGER, end_position_id INTEGER,
+                start_geofence_id INTEGER, end_geofence_id INTEGER);
+            CREATE TABLE charging_processes (
+                id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP,
+                position_id INTEGER, geofence_id INTEGER, cost REAL, charge_energy_used REAL,
+                charge_energy_added REAL, duration_min INTEGER, start_battery_level INTEGER,
+                end_battery_level INTEGER, start_ideal_range_km REAL, end_ideal_range_km REAL,
+                start_rated_range_km REAL, end_rated_range_km REAL);
+            CREATE TABLE charges (
+                id INTEGER PRIMARY KEY, charging_process_id INTEGER, date TIMESTAMP,
+                battery_level INTEGER, usable_battery_level INTEGER, charge_energy_added REAL,
+                charger_power REAL, charger_phases INTEGER, fast_charger_present BOOLEAN,
+                ideal_battery_range_km REAL, rated_battery_range_km REAL);
+            INSERT INTO settings VALUES ('rated');
+            INSERT INTO xpengmate_battery VALUES (1, 87.5, '2026-03-01 00:00:00');
+            INSERT INTO charging_processes VALUES (
+                1, 1, '2026-03-09 10:00:00', '2026-03-09 11:00:00', NULL, NULL, NULL, 30.0, 26.25,
+                60, 20, 50, 96.0, 240.0, 96.0, 240.0);
+            INSERT INTO charges VALUES (
+                1, 1, '2026-03-09 11:00:00', 50, 50, 26.25, 11, 1, 0, 240.0, 240.0);
+            """
+        )
+        self.db.execute("INSERT INTO cars VALUES (1, 'TESTVIN', ?, '2026-03-01 00:00:00')", (self.FACTOR,))
+        for minute, range_km in enumerate(self.RANGES):
+            self.db.execute(
+                "INSERT INTO positions (car_id, date, battery_level, usable_battery_level,"
+                " rated_battery_range_km, ideal_battery_range_km) VALUES (1, ?, 50, 50, ?, ?)",
+                (f"2026-03-10 12:0{minute}:00", range_km, range_km),
+            )
+        self.db.commit()
+
+    def run_backfill(self):
+        with mock.patch.object(
+            backfill.psycopg, "connect", return_value=_PostgresOnSqliteConnection(self.db)
+        ), mock.patch.object(backfill.Backfill, "link_positions_and_locations"):  # its DISTINCT ON has no SQLite form
+            backfill.Backfill("postgres://test", "TESTVIN", 87.5, geocode=False).run(None)
+
+    def ranges(self):
+        return self.db.execute(
+            "SELECT rated_battery_range_km, ideal_battery_range_km FROM positions"
+            " UNION ALL SELECT rated_battery_range_km, ideal_battery_range_km FROM charges"
+        ).fetchall()
+
+    def efficiency(self):
+        return self.db.execute("SELECT efficiency FROM cars").fetchone()[0]
+
+    def test_ranges_above_the_median_full_range_and_the_factor_survive_two_runs(self):
+        expected = [(range_km, range_km) for range_km in (*self.RANGES, 240.0)]
+        for run in (1, 2):
+            with self.subTest(run=run):
+                self.run_backfill()
+                self.assertEqual(self.ranges(), expected)
+                self.assertEqual(self.efficiency(), self.FACTOR)
+
+    def test_without_a_battery_row_the_run_leaves_the_factor(self):
+        self.db.execute("DELETE FROM xpengmate_battery")
+        self.db.execute("UPDATE cars SET efficiency = 0.5")
+        self.run_backfill()
+        self.assertEqual(self.efficiency(), 0.5)
 
 
 class BoundaryGeofenceTest(unittest.TestCase):

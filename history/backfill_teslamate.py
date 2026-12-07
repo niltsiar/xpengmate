@@ -1,10 +1,11 @@
 """Fill the TeslaMate fields that the export import could not supply.
 
 TeslaMate's dashboards derive almost everything from a handful of columns that
-live logging fills as it goes: the rated-range delta of a drive (energy and
-efficiency panels), ``charger_phases`` on charge samples (AC/DC split), the rated
-range on a charging process (battery capacity), ``cars.efficiency`` (km -> kWh),
-and the addresses/geofences at drive and charge boundaries (locations and top
+live logging fills as it goes: the positions and ranges at the drive edges (the
+SoC and range sources of drive energy in the ``xpengmate_drive_kwh`` view),
+``charger_phases`` on charge samples (AC/DC split), the ranges on a charging
+process, ``cars.efficiency`` (km -> kWh for the range source), and the
+addresses/geofences at drive and charge boundaries (locations and top
 destinations).
 
 The historical import wrote the sessions themselves but left those columns
@@ -18,7 +19,8 @@ empty, so the panels read zero or showed everything as DC. This backfill:
    sessions without samples one synthetic sample so the classification sticks;
 4. resolves the start/end/charge locations through Nominatim (cached in the
    ``addresses`` table) and links the drives and charges to them;
-5. derives ``cars.efficiency`` from the export range/SOC pairs;
+5. derives ``cars.efficiency`` from the car's ``xpengmate_battery`` row and the
+   range/SoC pairs of its positions, and leaves it as it is without that row;
 6. gives closed drive edges and charges inside a geofence that geofence, and
    fenced charges without a cost their cost, by TeslaMate's rules.
 
@@ -33,7 +35,6 @@ import json
 import logging
 import math
 import os
-import statistics
 import sys
 import time
 import urllib.parse
@@ -44,6 +45,7 @@ from typing import Any
 
 import psycopg
 
+import battery
 from export_parser import Charge, Drive, MergedExport, parse_files
 
 _LOGGER = logging.getLogger("xpengmate.backfill")
@@ -450,8 +452,8 @@ class Backfill:
     def fill_charge_ranges_from_soc(self) -> None:
         """Last resort for a charging session with no position inside it.
 
-        Convert its battery levels with the derived full range; the capacity
-        panel only needs a plausible start/end rated radius, and a session that
+        Convert its battery levels with the derived full range; the charge
+        panels only need a plausible start/end rated range, and a session that
         is otherwise invisible is worse than an estimated one.
         """
         with self.conn.cursor() as cur:
@@ -476,57 +478,6 @@ class Backfill:
                 (full_range, full_range, full_range, full_range, self.car_id),
             )
             self._count("charges_soc_fallback", cur.rowcount)
-        self.conn.commit()
-
-    def clamp_charge_ranges(self) -> None:
-        """Bound a charge sample's range by the pack's full range at that SOC.
-
-        The export's dynamic range is optimistic at low SOC: without the bound a
-        single sample inflated the battery-capacity panel (123.9 kWh on a
-        87.5 kWh pack). The bound only trims impossible values; degradation
-        still shows because real ranges fall below it.
-        """
-        with self.conn.cursor() as cur:
-            cur.execute("SELECT efficiency FROM cars WHERE id = %s", (self.car_id,))
-            row = cur.fetchone()
-        if not row or not row[0]:
-            full_range = self.usable_kwh / 0.1655
-        else:
-            full_range = self.usable_kwh / float(row[0])
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE charges c SET
-                    rated_battery_range_km = LEAST(
-                        c.rated_battery_range_km,
-                        round((%s * c.usable_battery_level / 100.0)::numeric, 2)),
-                    ideal_battery_range_km = LEAST(
-                        c.ideal_battery_range_km,
-                        round((%s * c.usable_battery_level / 100.0)::numeric, 2))
-                FROM charging_processes cp
-                WHERE cp.id = c.charging_process_id
-                  AND cp.car_id = %s
-                  AND c.usable_battery_level > 0
-                """,
-                (full_range, full_range, self.car_id),
-            )
-            self._count("charge_samples_ranges_clamped", cur.rowcount)
-            # The same bound on positions keeps "Max range (now)" and the
-            # capacity-by-mileage chart inside the real pack.
-            cur.execute(
-                """
-                UPDATE positions p SET
-                    rated_battery_range_km = LEAST(
-                        p.rated_battery_range_km,
-                        round((%s * p.usable_battery_level / 100.0)::numeric, 2)),
-                    ideal_battery_range_km = LEAST(
-                        p.ideal_battery_range_km,
-                        round((%s * p.usable_battery_level / 100.0)::numeric, 2))
-                WHERE p.car_id = %s AND p.usable_battery_level > 0
-                """,
-                (full_range, full_range, self.car_id),
-            )
-            self._count("position_ranges_clamped", cur.rowcount)
         self.conn.commit()
 
     # -- charge/position samples -----------------------------
@@ -686,42 +637,6 @@ class Backfill:
                 ),
             )
             self._count("charge_samples_inserted")
-
-    # -- efficiency ------------------------------------------
-
-    def derive_efficiency(self, merged: MergedExport | None) -> None:
-        samples: list[float] = []
-        if merged is not None:
-            for charge in merged.charges:
-                if charge.soc_start and charge.range_start and charge.soc_start >= 15:
-                    samples.append(charge.range_start * 100.0 / charge.soc_start)
-            for drive in merged.drives:
-                if drive.soc_start and drive.range_start and drive.soc_start >= 15:
-                    samples.append(drive.range_start * 100.0 / drive.soc_start)
-        if not samples:
-            with self.conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT rated_battery_range_km * 100.0 / usable_battery_level
-                    FROM charges c JOIN charging_processes cp ON cp.id = c.charging_process_id
-                    WHERE cp.car_id = %s AND usable_battery_level > 15
-                    """,
-                    (self.car_id,),
-                )
-                samples = [float(row[0]) for row in cur.fetchall() if row[0]]
-        samples = [value for value in samples if 100 < value < 1200]
-        if not samples:
-            _LOGGER.warning("no range/SOC pairs to derive efficiency from")
-            return
-        full_range = statistics.median(samples)
-        efficiency = round(self.usable_kwh / full_range, 6)
-        with self.conn.cursor() as cur:
-            cur.execute(
-                "UPDATE cars SET efficiency = %s, updated_at = now() WHERE id = %s",
-                (efficiency, self.car_id),
-            )
-        self.conn.commit()
-        _LOGGER.info("cars.efficiency = %.4f kWh/km (full range %.0f km)", efficiency, full_range)
 
     # -- locations -------------------------------------------
 
@@ -946,9 +861,11 @@ class Backfill:
         self.ranges_from_positions()
         self.fill_charge_ranges_from_soc()
         self.normalise_charge_samples()
-        self.clamp_charge_ranges()
         self.classify_charge_type(merged)
-        self.derive_efficiency(merged)
+        with self.conn.cursor() as cur:
+            if battery.derive_efficiency(cur, self.car_id) is None:
+                _LOGGER.warning("cars.efficiency unchanged: no xpengmate_battery row or no range/SoC pairs")
+        self.conn.commit()
         # Two passes: the first geocodes and links, the second catches any drive
         # whose address was created during that same pass but whose update did
         # not land (this is what left the Queensland drives unlinked and the

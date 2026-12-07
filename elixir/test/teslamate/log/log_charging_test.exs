@@ -623,6 +623,25 @@ defmodule TeslaMate.LogChargingTest do
       end
     end
 
+    test "leaves the factor of a car with a battery row to the history service" do
+      data = [
+        {283.1, 353.9, 10.57, 57, 71, 60},
+        {259.7, 426.2, 25.56, 52, 85, 36}
+      ]
+
+      car_a = car_fixture(eid: 1, vid: 1, vin: "a", efficiency: 0.5)
+      car_b = car_fixture(eid: 2, vid: 2, vin: "b", efficiency: 0.5)
+
+      Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [
+        car_a.id
+      ])
+
+      for car <- [car_a, car_b], do: :ok = insert_charging_process_fixtures(car, data)
+
+      assert %Car{efficiency: 0.5} = Log.get_car!(car_a.id)
+      assert %Car{efficiency: 0.15} = Log.get_car!(car_b.id)
+    end
+
     test "makes an estimate with up to 4 decimal places" do
       assert %Car{efficiency: nil} = car = car_fixture()
 

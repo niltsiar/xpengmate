@@ -34,6 +34,9 @@ Nothing about the car is invented: a field XPENG does not report is stored as
   XPENG platform exposes (MQTT telemetry through the provider).
 * **Historical import** of drives, charges, GPS traces and states (EVConduit),
   or of drives/charges/tyres/states from XPENG's export zips.
+* **Drive energy from the best source available**: measured from an export,
+  else from the SoC drop and the usable capacity, else from the range drop (see
+  [Energy sources](#energy-sources)).
 * **TeslaMate's dashboards**, rebranded and 24 provisioned: Overview, Drives,
   Drive Stats, Charges, Charging Stats, Battery Health, Efficiency, Locations,
   Mileage, States, Timeline, Database Information and the reports folders.
@@ -238,9 +241,17 @@ normal workflow. The app parses the three 1 Hz datasets and merges windows:
 * records already covered by richer sources (live logger/EVConduit) are skipped;
 * export SoC/odometer/range and the pack power of drive positions are joined
   onto existing GPS positions, and each drive gets the energy it used and
-  recovered;
+  recovered (pack voltage x current), the SoC at its start and end, and the
+  share of its duration that the export covers. A drive gets measured energy
+  only when the export covers at least 90% of it;
 * files are remembered by content hash, so re-uploading inserts nothing twice;
-  the zip is still read and enriched again.
+  the zip is still read and enriched again;
+* each imported file stores the version of the energy rules it was enriched
+  with. A zip imported under older rules is enriched again once, by the next
+  sync or upload, so its drives get the stored SoC and coverage. This applies
+  only to zips in the upload directory (`HISTORY_EXPORT_DIR`). A zip imported
+  with `export_import.py` from another directory is not enriched again; import
+  it again to enrich it.
 
 Deliberately **not** imported: positions. The export has no coordinates, and the
 importer will not invent them. A zero-row result is normal when the windows are
@@ -289,16 +300,14 @@ Without `XPENGMATE_DATAACT_URL` the section is hidden.
 `history/backfill_teslamate.py` (run inside the history container) completes the
 columns TeslaMate normally derives live: drive/charge rated ranges (from the
 exports, positions or SoC), `charger_phases` so AC/DC is not "everything DC",
-rated range on charge samples (battery capacity/cycles), `cars.efficiency`,
+rated range on charge samples (Battery Health ranges), `cars.efficiency`
+(only when the usable capacity is set; see [Energy sources](#energy-sources)),
 `positions.drive_id`, and start/end/charge addresses via Nominatim (cached, 1
 req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
 
 ```bash
 docker exec xpengmate_history_1 python backfill_teslamate.py
 ```
-
-It also clamps ranges to the pack's physical full range at each SoC, so the
-energy, battery-health and capacity panels stay consistent.
 
 ## Outside temperature
 
@@ -307,6 +316,56 @@ configured (*Outside temperature entity* in settings, or
 `XPENG_OUTSIDE_TEMP_ENTITY`). TeslaMate stores it per position, so drive/charge
 temperature averages and the *Temperature – Driving Efficiency* panel follow
 that sensor instead. No sensor configured → the provider's value is kept.
+
+## Energy sources
+
+The database view `xpengmate_drive_kwh` holds the net energy of each drive. For
+each drive it takes the first source that exists:
+
+| Source | Net drive energy | Needs |
+|---|---|---|
+| `measured` | pack voltage x current from an export: discharged minus regenerated | an uploaded export that covers at least 90% of the drive |
+| `soc` | SoC drop x usable capacity | the usable capacity set, and a SoC at the start and end of the drive |
+| `range` | range drop x `cars.efficiency` | a range at the start and end of the drive, and an efficiency factor |
+
+XPENG cars show Dynamic range by default. Dynamic range adapts to your recent
+consumption, so it is not linear in the battery energy, and the range drop x
+efficiency factor misreads the consumption. The WLTP, CLTC and NEDC range types
+are linear, so the `range` source works with them. The `measured` and `soc`
+sources do not depend on the range type.
+
+**Per-drive consumption.** The view has two energy columns. `net_kwh` is the
+energy of every drive, and the totals read it. `net_kwh_known` is NULL for a
+`soc` drive with a SoC drop below 3%, because the integer SoC is too coarse for
+one drive, and for a `range` drive with a range drop of 0. The per-drive
+consumption of Drives, Trip, Timeline and the drive details reads
+`net_kwh_known`, so those drives show no value.
+
+**Coverage** is the share of the drive duration that the export covers. A drive
+gets measured energy at a coverage of 90% or more. The energy of the drive time
+outside the covered share is not counted. On real exports that time is less
+than 2 s per drive. The battery capacity of Battery Health uses only measured
+drives with a coverage of 98% or more.
+
+**Usable capacity.** Set `XPENG_USABLE_BATTERY_KWH` in `.env`, or the *Usable
+battery (kWh)* field of the history card on `/xpengmate`. The default is 87.5
+kWh, the usable capacity of the XPENG G6 (a 91 kWh gross pack with a 3.5 kWh
+buffer). Those numbers are G6 values. For any other pack, set its own usable
+capacity. The history service copies the setting into the table
+`xpengmate_battery` and deletes that row when the setting is not a positive
+number. Without the row, the view has no `soc` source, and the history service
+does not write the efficiency factor.
+
+**Efficiency factor.** While the usable capacity is set, the history service
+owns `cars.efficiency`. It is the usable capacity divided by the median full
+range, which comes from the range and SoC of the latest positions with a SoC of
+15% or more. TeslaMate's own recalculation then skips that car. Without the
+usable capacity, TeslaMate derives the factor from the charges.
+
+**Installs without the history service**, such as the Nix module, have no
+`xpengmate_battery` row and no measured energy. The `range` source is the only
+one there, and TeslaMate derives the efficiency factor. Battery Health then
+takes "Usable (now)" from the charges.
 
 ## Dashboards
 
@@ -318,12 +377,28 @@ TeslaMate's dashboards, rebranded and extended:
 * **Home** dashboard: the supplied XPENG line-up photo with the XpengMate
   wordmark, `XPENG · drives, charges, battery and GPS history` tagline and a
   *"A fork of TeslaMate"* credit, beside the dashboard list.
-* **Energy** in kWh/100km: net = drive range delta × efficiency; gross = net ×
-  the measured charging-loss factor (so gross is at or above net).
-* **Battery Health**: pack is *91 kWh gross / 87.5 kWh usable* (3.5 kWh buffer).
-  "Usable (new)" is pinned to 87.5; "Usable (now)" is
-  `Σ charge energy into pack ÷ Σ SOC increase` over recent sessions with a ≥5%
-  rise — independent of the car's optimistic range estimate.
+* **Energy** in kWh/100km: net = drive energy from `xpengmate_drive_kwh` /
+  distance; gross = net x the charging-loss factor (the energy drawn from the
+  charger per kWh added to the battery, so gross is at or above net). The
+  Overview, Drives, Drive Stats, Statistics, Trip, Timeline, Charging Stats and
+  Efficiency dashboards read the same drive energy. Their cost and consumption
+  queries that walk the event stream use the drive energy for drives and the SoC
+  drop for parked gaps.
+* **Battery Health**: "Usable (new)" is the usable capacity setting, unless the
+  *Custom Battery Capacity (kWh) when new* box holds a value above 0 (default
+  0). Without the setting and without that value, it is the median of charge
+  energy added / SoC rise. "Usable (now)" is the discharge-side capacity: the
+  measured drive energy per 100% SoC drop, over the latest 100 measured drives
+  with a SoC drop of at least 5% and a coverage of at least 98%. One such drive
+  is enough for a value. Without one, and only when the usable capacity is not
+  set, it is the charge energy added per 100% SoC rise over the latest 100
+  charges with a rise of at least 5%. With the usable capacity set, the history
+  service calculates the charge energy from the SoC rise, so the charges cannot
+  give the capacity, and the panel shows no value until an uploaded export
+  gives a measured drive. It does not use the range estimate of the car.
+* **Vampire Drain** reads the parked energy as SoC drop x usable capacity. It
+  falls back to range drop x efficiency factor when the usable capacity is not
+  set.
 * **Charges** shows the AC/DC split from `charger_phases` (86 AC / 19 DC on the
   reference car). The EVConduit import writes the phase itself (AC = 1, DC =
   NULL) and every sync runs the derived-column backfill afterwards, so the split
@@ -345,10 +420,8 @@ Measured on the reference car (XPENG G6 RWD, VIN `…800783`):
 | Sign-in through the engine | `Starting logger for 'XPENG 800783'`, `Real online detected` |
 | History imported (EVConduit, 2026-08-13 → 2026-10-17) | 343 drives, 25,995 positions, 104 charges, 22,957 charge samples, 645 states |
 | Export enrichment (positions with SoC/odometer/range) | ~93% of imported positions |
-| Derived columns backfill | 328 drives with rated ranges, 85 AC / 19 DC sessions, 1.65 MWh net energy |
+| Derived columns backfill | 328 drives with rated ranges, 85 AC / 19 DC sessions |
 | Locations | 2 states (NSW 95 + QLD 4), 12 cities, top destinations populated |
-| Battery health | new 87.5 kWh, now ≈85.7 kWh (~98%), AC/DC pie |
-| Efficiency | net 19.3, gross 20.4, rated 16.6 kWh/100km |
 | Outside temperature | relay answers 19.0 °C from `sensor.xpeng_800783_weather_at_vehicle` |
 | Firmware | 5.9.5.8909 (single update row) |
 | Live path end to end (`XPENG_SIMULATE` replay) | 292 km drive opened/closed, charge opened, 1,279 positions |
@@ -367,6 +440,8 @@ These follow from what XPENG exposes, not from how the fork is wired:
 * **Elevation, ascent, descent** are unavailable live and in exports.
 * **AC vs DC** is inferred from charger phases/peak power.
 * **Battery capacity** is a computed estimate (± few kWh), not a BMS reading.
+* **Drive energy** from the `soc` and `range` sources is an estimate. Only the
+  `measured` source comes from pack voltage and current.
 
 ## Repository layout
 

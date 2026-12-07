@@ -31,6 +31,7 @@ from typing import Any
 
 import psycopg
 
+import battery
 import export_enrich
 import repair_drive_gaps
 import split_charge_energy
@@ -263,6 +264,8 @@ class HistoryService:
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
         self._usable_unset_logged = False
+        self._battery_table_missing_logged = False
+        self._no_range_samples_logged = False
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -312,19 +315,46 @@ class HistoryService:
         with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
             with connection.cursor() as cursor:
                 close_orphans(cursor)
-                # Keeps the table in place, so the drive details dashboard can query it before any import.
-                cursor.execute(export_enrich.DRIVE_ENERGY_SCHEMA)
             self._split_charge_energy(connection)
 
     def _split_charge_energy(self, connection: Any) -> None:
         settings = self.settings
         usable_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
+        if usable_kwh is None and not self._usable_unset_logged:
+            _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
+            self._usable_unset_logged = True
+        vin = str(settings.get("vin") or "")
+        battery_stored = self._store_usable_kwh(connection, vin, usable_kwh)
         if usable_kwh is None:
-            if not self._usable_unset_logged:
-                _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
-                self._usable_unset_logged = True
             return
-        split_charge_energy.run(connection, str(settings.get("vin") or ""), usable_kwh)
+        split_charge_energy.run(connection, vin, usable_kwh)
+        if battery_stored:
+            self._derive_efficiency(connection, vin)
+
+    def _store_usable_kwh(self, connection: Any, vin: str, usable_kwh: float | None) -> bool:
+        """Keep the ``xpengmate_battery`` row; False while the TeslaMate migration has not created its table."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        try:
+            with connection.transaction(), connection.cursor() as cursor:
+                car_id = repair_drive_gaps.find_car(cursor, vin)
+                if car_id is not None:
+                    battery.store_usable_kwh(cursor, car_id, usable_kwh, now)
+        except psycopg.errors.UndefinedTable:
+            if not self._battery_table_missing_logged:
+                _LOGGER.info("xpengmate_battery does not exist yet: waiting for the TeslaMate migration")
+                self._battery_table_missing_logged = True
+            return False
+        return True
+
+    def _derive_efficiency(self, connection: Any, vin: str) -> None:
+        with connection.cursor() as cursor:
+            car_id = repair_drive_gaps.find_car(cursor, vin)
+            if car_id is None:
+                return
+            derived = battery.derive_efficiency(cursor, car_id)
+            if derived is None and not self._no_range_samples_logged:
+                _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
+                self._no_range_samples_logged = True
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:
@@ -550,7 +580,9 @@ class HistoryService:
         finally:
             self._uploading = False
 
-    async def _run_uploaded_export_import(self, paths: list[str]) -> None:
+    async def _run_uploaded_export_import(self, uploaded: list[str]) -> None:
+        pending = await asyncio.to_thread(self._pending_export_zips)
+        paths = uploaded + [path for path in pending if path not in uploaded]
         started = _now()
         write_json(EXPORT_LAST_RUN, {"started_at": started, "ok": None, "files": paths})
         settings = self.settings
@@ -612,19 +644,21 @@ class HistoryService:
     # -- the importer -----------------------------------------
 
     def _pending_export_zips(self) -> list[str]:
-        """Export zips in the upload directory that were never imported."""
+        """Export zips in the upload directory that were never imported or not under the current energy rules."""
         if not DATABASE_URL or not os.path.isdir(EXPORT_UPLOAD_DIR):
             return []
         try:
             with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
                 with connection.cursor() as cursor:
-                    cursor.execute("SELECT filename FROM xpengmate_export_imports")
-                    known = {row[0] for row in cursor.fetchall()}
-        except Exception:  # noqa: BLE001 - missing table means nothing imported yet
-            known = set()
+                    cursor.execute("SELECT filename, energy_rules FROM xpengmate_export_imports")
+                    current = {
+                        name for name, rules in cursor.fetchall() if rules >= export_enrich.ENERGY_RULES
+                    }
+        except Exception:  # noqa: BLE001 - a missing table or column means nothing imported under the current rules
+            current = set()
         pending = []
         for name in sorted(os.listdir(EXPORT_UPLOAD_DIR)):
-            if not name.lower().endswith(".zip") or name in known:
+            if not name.lower().endswith(".zip") or name in current:
                 continue
             pending.append(os.path.join(EXPORT_UPLOAD_DIR, name))
         return pending
@@ -750,7 +784,7 @@ class HistoryService:
                 if pending:
                     await self._run_export_import(pending, environment, log)
                 # Re-imported rows start without TeslaMate's derived columns
-                # (charger phases, rated ranges, clamps), so the sync is only
+                # (charger phases, rated ranges), so the sync is only
                 # complete once the backfill has run over the fresh data.
                 await self._run_backfill(environment, log, "sync")
                 await self._run_temperature_backfill(environment, log)

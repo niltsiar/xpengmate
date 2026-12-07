@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -124,16 +125,23 @@ class ImportExportsTest(unittest.TestCase):
             with open(path, "wb") as handle:
                 handle.write(name.encode())
             self.paths.append(path)
-        self.db = sqlite3.connect(":memory:")
+        self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
         self.db.create_function("now", 0, lambda: "now")
         self.db.executescript(
             """
             CREATE TABLE xpengmate_export_imports (
                 filename TEXT PRIMARY KEY, sha256 TEXT UNIQUE, vin TEXT, filesize INTEGER,
                 timer_start INTEGER, timer_end INTEGER, samples INTEGER, drives INTEGER,
-                charges INTEGER, tyre_hours INTEGER, imported_at TEXT);
+                charges INTEGER, tyre_hours INTEGER, energy_rules INTEGER NOT NULL DEFAULT 0,
+                imported_at TEXT);
+            CREATE TABLE drives (id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP,
+                                 end_date TIMESTAMP, power_max INTEGER, power_min INTEGER);
+            CREATE TABLE xpengmate_drive_energy (drive_id INTEGER PRIMARY KEY, energy_used_kwh REAL NOT NULL,
+                energy_recovered_kwh REAL NOT NULL, soc_start INTEGER, soc_end INTEGER, coverage REAL);
             """
         )
+        self.timers = (None, None)
+        self.real_energy = export_enrich.store_drive_energy
         self.events = []
         self.report = {"changed": [], "skipped": [], "positions_moved": 0, "positions_linked": 0}
         self.inserts = mock.Mock()
@@ -153,7 +161,10 @@ class ImportExportsTest(unittest.TestCase):
 
         def parse_files(paths):
             return MergedExport(
-                files=[ExportData(path=path, samples=1) for path in paths],
+                files=[
+                    ExportData(path=path, samples=1, timer_start=self.timers[0], timer_end=self.timers[1])
+                    for path in paths
+                ],
                 drives=[self.drive_of(path) for path in paths],
             )
 
@@ -179,6 +190,15 @@ class ImportExportsTest(unittest.TestCase):
 
     def recorded(self):
         return [row[0] for row in self.db.execute("SELECT filename FROM xpengmate_export_imports ORDER BY filename")]
+
+    def rules(self):
+        return dict(self.db.execute("SELECT filename, energy_rules FROM xpengmate_export_imports"))
+
+    def record(self, name, energy_rules):
+        self.db.execute(
+            "INSERT INTO xpengmate_export_imports (filename, sha256, energy_rules) VALUES (?, ?, ?)",
+            (name, export_import.file_sha256(os.path.join(os.path.dirname(self.paths[0]), name)), energy_rules),
+        )
 
     def run_import(self, **options):
         return export_import.import_exports("", "", 87.5, self.paths, **options)
@@ -219,6 +239,55 @@ class ImportExportsTest(unittest.TestCase):
         self.assertEqual([call.args[1] for call in self.enrich.call_args_list], self.paths)
         self.assertEqual(self.import_drives.call_args.args[0], [self.drive_of(self.paths[1])])
         self.assertEqual((summary["duplicates"], summary["files_imported"]), (1, 1))
+
+    def test_a_zip_imported_under_older_energy_rules_is_marked_with_the_current_ones(self):
+        self.record("a.zip", 0)
+
+        self.run_import()
+
+        self.assertEqual(self.rules(), {"a.zip": export_enrich.ENERGY_RULES, "b.zip": export_enrich.ENERGY_RULES})
+
+    def test_a_zip_whose_enrichment_fails_keeps_its_older_energy_rules(self):
+        self.record("a.zip", 0)
+        self.enrich.side_effect = RuntimeError("enrichment failed")
+
+        with self.assertLogs("xpengmate.export_import", "WARNING"):
+            self.run_import()
+
+        self.assertEqual(self.rules(), {"a.zip": 0})
+
+    def test_an_old_zip_gets_coverage_and_levels_and_the_current_rules_whatever_its_drives_cover(self):
+        # Drive 1 is covered whole; drive 2 has a 7 s hole in its 20 s, below the coverage floor.
+        for drive_id, start, end in ((1, 1010, 1030), (2, 1040, 1060)):
+            self.db.execute(
+                "INSERT INTO drives VALUES (?, 1, ?, ?, 0, 0)",
+                (drive_id, *(datetime.fromtimestamp(t, timezone.utc).replace(tzinfo=None) for t in (start, end))),
+            )
+        self.db.execute("INSERT INTO xpengmate_drive_energy VALUES (1, 0.5, 0.0, NULL, NULL, NULL)")
+        rows = [(t, 80, 400, 90) for t in range(1000, 1100) if not 1045 < t < 1053]
+        self.paths = self.paths[:1]
+        with zipfile.ZipFile(self.paths[0], "w") as archive:
+            archive.writestr(
+                "car_driving_operation_di.csv",
+                "timer,cdcu_totalodometer\n" + "".join(f"{t},100\n" for t, *_ in rows),
+            )
+            archive.writestr(
+                "car_driving_power_energy_di.csv",
+                "timer,ldcu_bms_soc_disp,ldcu_dstbatdisp_dynamic,bms_battvolt,bms_battcurr\n"
+                + "".join(f"{t},{soc},300,{volt},{amp}\n" for t, soc, volt, amp in rows),
+            )
+        self.record("a.zip", 0)
+        self.timers = (1000, 1099)
+        self.energy.side_effect = self.real_energy
+
+        summary = self.run_import()
+
+        self.assertEqual(summary["drive_energies"], 1)
+        self.assertEqual(self.rules(), {"a.zip": export_enrich.ENERGY_RULES})
+        self.assertEqual(
+            self.db.execute("SELECT drive_id, soc_start, soc_end, coverage FROM xpengmate_drive_energy").fetchall(),
+            [(1, 80, 80, 1.0)],
+        )
 
     def test_a_drive_two_zips_both_cover_counts_once_in_the_summary(self):
         self.energy.side_effect = [{1, 2}, {2, 3}]
