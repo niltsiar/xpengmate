@@ -1594,7 +1594,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  convert_km(AVG(d.start_km)::numeric, '$length_unit') AS \"Odometer\",\n  ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (\n    ORDER BY k.capacity_kwh\n  )::numeric, 1) AS \"kWh\",\n  to_char(timezone('$__timezone', timezone('UTC', d.start_date)), 'YYYY-MM-dd') AS \"Date\"\nFROM xpengmate_drive_kwh k\n  INNER JOIN drives d ON d.id = k.drive_id\nWHERE k.car_id = $car_id\n  AND k.capacity_kwh IS NOT NULL\nGROUP BY 3",
+          "rawSql": "WITH measured AS (\n  SELECT d.start_km AS odometer, k.capacity_kwh AS capacity, d.start_date AS date\n  FROM xpengmate_drive_kwh k\n    INNER JOIN drives d ON d.id = k.drive_id\n  WHERE k.car_id = $car_id\n    AND k.capacity_kwh IS NOT NULL\n),\ncapacity AS (\n  SELECT * FROM measured\n  UNION ALL\n  -- Charge side, as Usable (now): only without measured drives and without a usable capacity setting\n  SELECT p.odometer, cp.charge_energy_added / NULLIF((cp.end_battery_level - cp.start_battery_level) / 100.0, 0), cp.end_date\n  FROM charging_processes cp\n    LEFT JOIN positions p ON p.id = cp.position_id\n  WHERE cp.car_id = $car_id\n    AND cp.end_date IS NOT NULL\n    AND cp.end_battery_level - cp.start_battery_level >= 10\n    AND cp.charge_energy_added > 2\n    AND NOT EXISTS (SELECT 1 FROM measured)\n    AND NOT EXISTS (SELECT 1 FROM xpengmate_battery WHERE car_id = $car_id)\n)\nSELECT\n  convert_km(AVG(odometer)::numeric, '$length_unit') AS \"Odometer\",\n  ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (\n    ORDER BY capacity\n  )::numeric, 1) AS \"kWh\",\n  to_char(timezone('$__timezone', timezone('UTC', date)), 'YYYY-MM-dd') AS \"Date\"\nFROM capacity\nGROUP BY 3",
           "refId": "Projected Range",
           "sql": {
             "columns": [
@@ -1622,7 +1622,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  ROUND(MIN(convert_km(d.start_km::numeric, '$length_unit')), 0) AS \"Odometer\",\n  ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (\n    ORDER BY k.capacity_kwh\n  )::numeric, 1) AS \"kWh\",\n  to_char(timezone('$__timezone', timezone('UTC', d.start_date)), 'YYYYMM') ||\n    CASE WHEN to_char(timezone('$__timezone', timezone('UTC', d.start_date)), 'DD')::int <= 15 THEN '1' ELSE '2' END AS Title\nFROM xpengmate_drive_kwh k\n  INNER JOIN drives d ON d.id = k.drive_id\nWHERE k.car_id = $car_id\n  AND k.capacity_kwh IS NOT NULL\nGROUP BY 3",
+          "rawSql": "WITH measured AS (\n  SELECT d.start_km AS odometer, k.capacity_kwh AS capacity, d.start_date AS date\n  FROM xpengmate_drive_kwh k\n    INNER JOIN drives d ON d.id = k.drive_id\n  WHERE k.car_id = $car_id\n    AND k.capacity_kwh IS NOT NULL\n),\ncapacity AS (\n  SELECT * FROM measured\n  UNION ALL\n  -- Charge side, as Usable (now): only without measured drives and without a usable capacity setting\n  SELECT p.odometer, cp.charge_energy_added / NULLIF((cp.end_battery_level - cp.start_battery_level) / 100.0, 0), cp.end_date\n  FROM charging_processes cp\n    LEFT JOIN positions p ON p.id = cp.position_id\n  WHERE cp.car_id = $car_id\n    AND cp.end_date IS NOT NULL\n    AND cp.end_battery_level - cp.start_battery_level >= 10\n    AND cp.charge_energy_added > 2\n    AND NOT EXISTS (SELECT 1 FROM measured)\n    AND NOT EXISTS (SELECT 1 FROM xpengmate_battery WHERE car_id = $car_id)\n)\nSELECT\n  ROUND(MIN(convert_km(odometer::numeric, '$length_unit')), 0) AS \"Odometer\",\n  ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (\n    ORDER BY capacity\n  )::numeric, 1) AS \"kWh\",\n  to_char(timezone('$__timezone', timezone('UTC', date)), 'YYYYMM') ||\n    CASE WHEN to_char(timezone('$__timezone', timezone('UTC', date)), 'DD')::int <= 15 THEN '1' ELSE '2' END AS Title\nFROM capacity\nGROUP BY 3",
           "refId": "Median",
           "sql": {
             "columns": [
@@ -1645,7 +1645,7 @@
       ],
       "title": "Battery Capacity by Mileage",
       "type": "xychart",
-      "description": "Discharge-side capacity per drive: energy measured out of the pack / SoC drop, median per day (measured drives with a 5%+ drop and 98% export coverage, as Usable (now))."
+      "description": "Discharge-side capacity per drive: energy measured out of the pack / SoC drop, median per day (measured drives with a 5%+ drop and 98% export coverage, as Usable (now)). Without measured drives and without a usable capacity setting, the capacity per charging session instead: energy added / SoC rise, sessions with a 10%+ rise."
     }
   ],
   "preload": false,

@@ -92,6 +92,25 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert run_aux(car)["CurrentCapacity"] == nil
   end
 
+  test "the capacity by mileage falls back to the charges only without measured drives and a battery row" do
+    car = car_fixture()
+    charge_fixture(car, {20, 70}, 45.0)
+
+    assert capacity_by_mileage(car) == [90.0, 90.0]
+
+    Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [car.id])
+
+    assert capacity_by_mileage(car) == []
+
+    drive_fixture(car, 44, {9.3, 0.5})
+
+    assert capacity_by_mileage(car) == [88.0, 88.0]
+
+    Repo.query!("DELETE FROM xpengmate_battery WHERE car_id = $1", [car.id])
+
+    assert capacity_by_mileage(car) == [88.0, 88.0]
+  end
+
   test "the gross consumption counts the energy added by a charge without used energy" do
     car = car_fixture()
     drive_fixture(car, 44, {9.3, 0.5})
@@ -375,6 +394,13 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     }
 
     assert actual == expected
+  end
+
+  defp capacity_by_mileage(car) do
+    for ref_id <- ["Projected Range", "Median"],
+        [_odometer, kwh, _date] <-
+          run_panel_target(car, "battery-health.json", 28, ref_id: ref_id),
+        do: Decimal.to_float(kwh)
   end
 
   defp run_panel_target(car, file, panel, opts \\ []) do
