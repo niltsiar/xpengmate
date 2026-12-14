@@ -26,6 +26,10 @@ class _PsycopgStyleCursor:
     def fetchall(self):
         return self._cursor.fetchall()
 
+    @property
+    def description(self):
+        return self._cursor.description
+
 
 class SocEnergyTest(unittest.TestCase):
     def test_level_difference_of_the_usable_capacity_rounded_to_two_decimals(self):
@@ -72,8 +76,13 @@ class SplitChargeEnergyTest(unittest.TestCase):
             (pid,),
         ).fetchone()
 
-    def run_job(self, now=NOW):
-        return splitter.split_charge_energy(self.cursor, 1, USABLE_KWH, now)
+    def run_job(self, now=NOW, usable_kwh=USABLE_KWH):
+        return splitter.split_charge_energy(self.cursor, 1, usable_kwh, now)
+
+    def recorded_kwh(self, pid):
+        return self.db.execute(
+            "SELECT usable_kwh FROM xpengmate_charge_energy_fixes WHERE charging_process_id = ?", (pid,)
+        ).fetchone()[0]
 
     def test_the_cars_value_becomes_energy_used_and_the_levels_give_energy_added(self):
         self.process(1, 26.6, 24.0, 40, 50)
@@ -114,6 +123,48 @@ class SplitChargeEnergyTest(unittest.TestCase):
         for pid in (1, 2, 3):
             self.assertEqual(self.row(pid), (26.6, 24.0), pid)
         self.assertEqual(self.row(4), (8.75, 26.6))
+
+    def test_a_capacity_change_of_more_than_one_percent_splits_the_handled_charges_again(self):
+        self.process(1, 26.6, 24.0, 40, 50)
+        self.run_job()
+        resplit = self.run_job(NOW + timedelta(hours=1), usable_kwh=80.0)
+        self.assertEqual(self.row(1), (8.0, 26.6))
+        self.assertEqual(self.recorded_kwh(1), 80.0)
+        self.assertEqual(resplit, [{"id": 1, "car_id": 1, "charge_energy_added": 8.0}])
+
+    def test_a_capacity_change_of_one_percent_or_less_keeps_the_split(self):
+        self.process(1, 26.6, 24.0, 40, 50)
+        self.run_job()
+        self.assertEqual(self.run_job(NOW + timedelta(hours=1), usable_kwh=86.7), [])
+        self.assertEqual(self.row(1), (8.75, 26.6))
+        self.assertEqual(self.recorded_kwh(1), USABLE_KWH)
+
+    def test_the_inlet_energy_and_teslamates_energy_used_survive_two_new_splits(self):
+        self.process(1, 26.6, 24.0, 40, 50)
+        self.process(2, None, 5.5, 40, 50)
+        self.process(3, 12.0, 3.0, None, 50)
+        self.run_job()
+        self.run_job(NOW + timedelta(hours=1), usable_kwh=80.0)
+        self.run_job(NOW + timedelta(hours=2), usable_kwh=70.0)
+        self.assertEqual(self.row(1), (7.0, 26.6))
+        self.assertEqual(self.row(2), (7.0, 5.5))
+        self.assertEqual(self.row(3), (12.0, 12.0))
+
+    def test_a_charge_split_before_the_capacity_was_recorded_is_split_again_once(self):
+        self.db.executescript(
+            """
+            DROP TABLE xpengmate_charge_energy_fixes;
+            CREATE TABLE xpengmate_charge_energy_fixes (
+                charging_process_id INTEGER PRIMARY KEY, car_id INTEGER NOT NULL,
+                handled_at TIMESTAMP NOT NULL);
+            """
+        )
+        self.process(1, 8.75, 26.6, 40, 50)
+        self.db.execute("INSERT INTO xpengmate_charge_energy_fixes VALUES (1, 1, ?)", (NOW,))
+        self.assertEqual(len(self.run_job(usable_kwh=80.0)), 1)
+        self.assertEqual(self.row(1), (8.0, 26.6))
+        self.assertEqual(self.recorded_kwh(1), 80.0)
+        self.assertEqual(self.run_job(NOW + timedelta(hours=1), usable_kwh=80.0), [])
 
 
 if __name__ == "__main__":

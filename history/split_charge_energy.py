@@ -15,10 +15,15 @@ For each completed charging process of the car that this job has not handled:
 * without one: ``charge_energy_added`` takes the battery-level estimate and
   ``charge_energy_used`` (TeslaMate's own V x I integration) stays.
 
-Each handled process is a row in ``xpengmate_charge_energy_fixes``, so a rerun
-changes nothing. ``xpengmate_charge_energy_job`` is created on the first pass that
-finds the car, also while no capacity applies. Processes that ended before it was
-created keep the values they were imported with.
+Each handled process is a row in ``xpengmate_charge_energy_fixes`` with the
+capacity it was split with, so a rerun changes nothing. When the capacity differs
+from that one by more than ``RESPLIT_TOLERANCE``, or that one is unknown, the pass
+sets ``charge_energy_added`` again from the battery levels. ``charge_energy_used``
+stays, so the inlet energy is kept.
+
+``xpengmate_charge_energy_job`` is created on the first pass that finds the car,
+also while no capacity applies. Processes that ended before it was created keep
+the values they were imported with.
 
 The queries use only plain columns, so they run on PostgreSQL and on SQLite.
 """
@@ -42,12 +47,16 @@ SCHEMA = (
     """,
     """
     CREATE TABLE IF NOT EXISTS xpengmate_charge_energy_fixes (
-        charging_process_id  bigint     PRIMARY KEY,
-        car_id               bigint     NOT NULL,
-        handled_at           timestamp  NOT NULL
+        charging_process_id  bigint            PRIMARY KEY,
+        car_id               bigint            NOT NULL,
+        handled_at           timestamp         NOT NULL,
+        usable_kwh           double precision
     )
     """,
 )
+
+#: A handled process is split again when the capacity moves by more than this share.
+RESPLIT_TOLERANCE = 0.01
 
 
 def parse_usable_kwh(value: Any) -> float | None:
@@ -83,6 +92,10 @@ def start_job(cursor: Any, now: datetime) -> datetime:
     """Create the job tables and row when missing; return the end date from which charges are split."""
     for statement in SCHEMA:
         cursor.execute(statement)
+    # A table from before the column lacks it; its rows count as split with an unknown capacity.
+    cursor.execute("SELECT * FROM xpengmate_charge_energy_fixes LIMIT 0")
+    if "usable_kwh" not in (column[0] for column in cursor.description):
+        cursor.execute("ALTER TABLE xpengmate_charge_energy_fixes ADD COLUMN usable_kwh double precision")
     since = _first(cursor, "SELECT created_at FROM xpengmate_charge_energy_job ORDER BY created_at LIMIT 1")
     if since is None:
         cursor.execute("INSERT INTO xpengmate_charge_energy_job (created_at) VALUES (%s)", (now,))
@@ -95,6 +108,32 @@ def split_charge_energy(
 ) -> list[dict[str, Any]]:
     """Handle the car's completed charging processes; return what was changed."""
     since = start_job(cursor, now)
+    handled = []
+    cursor.execute(
+        "SELECT p.id, p.start_battery_level, p.end_battery_level FROM charging_processes p"
+        " INNER JOIN xpengmate_charge_energy_fixes f ON f.charging_process_id = p.id"
+        " WHERE p.car_id = %s AND (f.usable_kwh IS NULL OR abs(f.usable_kwh - %s) > %s * f.usable_kwh)"
+        " ORDER BY p.id",
+        (car_id, usable_kwh, RESPLIT_TOLERANCE),
+    )
+    for process_id, start_level, end_level in cursor.fetchall():
+        estimate = soc_energy_kwh(start_level, end_level, usable_kwh)
+        if estimate is not None:
+            cursor.execute(
+                "UPDATE charging_processes SET charge_energy_added = %s WHERE id = %s", (estimate, process_id)
+            )
+            _LOGGER.info(
+                "split energy of charging process %s of car %s again at %s kWh: charge_energy_added=%s",
+                process_id,
+                car_id,
+                usable_kwh,
+                estimate,
+            )
+            handled.append({"id": process_id, "car_id": car_id, "charge_energy_added": estimate})
+        cursor.execute(
+            "UPDATE xpengmate_charge_energy_fixes SET usable_kwh = %s WHERE charging_process_id = %s",
+            (usable_kwh, process_id),
+        )
     cursor.execute(
         "SELECT id, charge_energy_added, start_battery_level, end_battery_level"
         " FROM charging_processes p"
@@ -104,7 +143,6 @@ def split_charge_energy(
         " ORDER BY id",
         (car_id, since),
     )
-    handled = []
     for process_id, car_value, start_level, end_level in cursor.fetchall():
         fields: dict[str, Any] = {}
         estimate = soc_energy_kwh(start_level, end_level, usable_kwh)
@@ -119,9 +157,9 @@ def split_charge_energy(
                 (*fields.values(), process_id),
             )
         cursor.execute(
-            "INSERT INTO xpengmate_charge_energy_fixes (charging_process_id, car_id, handled_at)"
-            " VALUES (%s, %s, %s)",
-            (process_id, car_id, now),
+            "INSERT INTO xpengmate_charge_energy_fixes (charging_process_id, car_id, handled_at, usable_kwh)"
+            " VALUES (%s, %s, %s, %s)",
+            (process_id, car_id, now, usable_kwh),
         )
         if fields:
             _LOGGER.info(

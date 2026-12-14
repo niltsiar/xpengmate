@@ -129,6 +129,10 @@ class _PsycopgStyleCursor:
     def fetchall(self):
         return self._cursor.fetchall()
 
+    @property
+    def description(self):
+        return self._cursor.description
+
 
 class RepairDriveGapsTest(unittest.TestCase):
     def setUp(self):
