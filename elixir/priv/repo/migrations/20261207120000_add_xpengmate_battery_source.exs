@@ -28,7 +28,7 @@ defmodule TeslaMate.Repo.Migrations.AddXpengmateBatterySource do
             k.net_kwh,
             k.soc_start,
             k.soc_end,
-            row_number() OVER (PARTITION BY k.car_id ORDER BY d.start_date DESC) AS n
+            row_number() OVER (PARTITION BY k.car_id ORDER BY d.start_date DESC, d.id DESC) AS n
         FROM xpengmate_drive_kwh k
         INNER JOIN drives d ON d.id = k.drive_id
         WHERE k.capacity_kwh IS NOT NULL
