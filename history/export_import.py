@@ -15,10 +15,13 @@ same drives and charges more than once. This command:
    existing drive holds is skipped too, even when the recorded times differ;
 4. attaches the export's SoC/odometer/range to existing GPS positions, the
    pack power to drive positions, the hourly tyre pressures to the nearest
-   position, and energy used and recovered to each drive (`export_enrich`);
+   position, and energy used, energy recovered, SoC and coverage to each drive
+   (`export_enrich`);
 5. records each imported file by content hash, so re-uploading the same file
    inserts nothing twice (the zip is parsed, reconciled and enriched again) and
-   the settings page can list what has been imported.
+   the settings page can list what has been imported. The record also holds the
+   version of the energy rules (`export_enrich.ENERGY_RULES`) the zip was enriched
+   with, so a zip imported under older rules is enriched again once.
 
 Deliberately absent: positions. The export has no coordinates, and inventing
 them is worse than leaving the maps empty.
@@ -68,6 +71,12 @@ CREATE TABLE IF NOT EXISTS xpengmate_export_imports (
     imported_at  timestamptz NOT NULL DEFAULT now()
 )
 """
+
+#: Adds the column a table from before it lacks (PostgreSQL only).
+ADD_ENERGY_RULES_COLUMN = (
+    "ALTER TABLE xpengmate_export_imports"
+    " ADD COLUMN IF NOT EXISTS energy_rules smallint NOT NULL DEFAULT 0"
+)
 
 
 def file_sha256(path: str) -> str:
@@ -122,9 +131,9 @@ class Importer:
         self.store.prepare()
         with self.conn.cursor() as cur:
             cur.execute(SCHEMA)
+            cur.execute(ADD_ENERGY_RULES_COLUMN)
             cur.execute(repair_drive_gaps.SCHEMA)
             cur.execute(repair_drive_gaps.ADD_CONFIRMED_COLUMNS)
-            cur.execute(export_enrich.DRIVE_ENERGY_SCHEMA)
         self.conn.commit()
 
     def seen(self, sha256: str) -> bool:
@@ -134,14 +143,22 @@ class Importer:
             )
             return cur.fetchone() is not None
 
+    def mark_energy_rules(self, sha256: str) -> None:
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE xpengmate_export_imports SET energy_rules = %s WHERE sha256 = %s",
+                (export_enrich.ENERGY_RULES, sha256),
+            )
+        self.conn.commit()
+
     def record_file(self, data: ExportData, sha256: str, size: int) -> None:
         with self.conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO xpengmate_export_imports
                     (filename, sha256, vin, filesize, timer_start, timer_end,
-                     samples, drives, charges, tyre_hours)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                     samples, drives, charges, tyre_hours, energy_rules)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (filename) DO UPDATE SET
                     sha256 = EXCLUDED.sha256,
                     vin = EXCLUDED.vin,
@@ -152,6 +169,7 @@ class Importer:
                     drives = EXCLUDED.drives,
                     charges = EXCLUDED.charges,
                     tyre_hours = EXCLUDED.tyre_hours,
+                    energy_rules = EXCLUDED.energy_rules,
                     imported_at = now()
                 """,
                 (
@@ -165,6 +183,7 @@ class Importer:
                     len(data.drives),
                     len(data.charges),
                     len(data.tyres),
+                    export_enrich.ENERGY_RULES,
                 ),
             )
         self.conn.commit()
@@ -586,11 +605,15 @@ def import_exports(
         # Every zip given, so a zip imported before gets the current enrichment and energy rules.
         importer.enrich_from(every.files)
         # Recorded only after the rows and the enrichment landed, so a failed import can be retried.
-        for path in fresh:
+        # A zip imported before gets the current energy rules version the same way.
+        for path in paths:
             if Path(path).name in importer.enrich_failed:
                 continue
-            data = next(item for item in every.files if item.path == path)
-            importer.record_file(data, file_sha256(path), os.path.getsize(path))
+            if path in fresh:
+                data = next(item for item in every.files if item.path == path)
+                importer.record_file(data, file_sha256(path), os.path.getsize(path))
+            else:
+                importer.mark_energy_rules(file_sha256(path))
         summary = importer.summary()
         summary.update(
             {

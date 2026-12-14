@@ -12,7 +12,9 @@ tolerance is left with its battery fields NULL, exactly as it was imported.
 
 The same samples carry pack voltage and current. A drive position takes their
 product as its power, and each drive the export covers gets the energy the pack
-delivered and the energy regeneration returned, summed second by second.
+delivered and the energy regeneration returned, summed second by second, its
+first and last SoC, and its coverage: the share of its duration that was summed.
+A drive with no summed second or a coverage below ``COVERAGE_FLOOR`` gets no energy row.
 """
 
 from __future__ import annotations
@@ -42,13 +44,8 @@ TOLERANCE_SECONDS = 5
 #: The share of a drive's duration the export must have samples for before its energy is stored.
 COVERAGE_FLOOR = 0.9
 
-DRIVE_ENERGY_SCHEMA = """
-CREATE TABLE IF NOT EXISTS xpengmate_drive_energy (
-    drive_id             integer          PRIMARY KEY REFERENCES drives (id) ON DELETE CASCADE,
-    energy_used_kwh      double precision NOT NULL,
-    energy_recovered_kwh double precision NOT NULL
-)
-"""
+#: Raise it when the rows `store_drive_energy` writes change, so zips imported before are enriched again.
+ENERGY_RULES = 1
 
 
 def _float(value: str) -> float | None:
@@ -220,6 +217,8 @@ class DriveEnergy:
     power_max: float | None = None
     power_min: float | None = None
     seconds: float = 0.0
+    soc_start: int | None = None
+    soc_end: int | None = None
 
 
 def drive_energy(
@@ -229,7 +228,8 @@ def drive_energy(
 
     The windows must not overlap. A step longer than ``MAX_STEP_SECONDS`` is a gap in
     the export and adds no energy; a step that starts in another drive adds none either.
-    ``seconds`` is the time of the steps that were integrated.
+    ``seconds`` is the time of the steps that were integrated. ``soc_start`` and ``soc_end``
+    are the first and last valid battery level of the window, whether or not that sample has power.
     """
     ordered = sorted(windows, key=lambda window: window[1])
     found: dict[int, DriveEnergy] = {}
@@ -242,9 +242,16 @@ def drive_energy(
             break
         drive_id, start, _end = ordered[index]
         power = power_kw(sample)
-        if timer < start or power is None:
+        soc = clean_sample(sample)[0]
+        if timer < start or (power is None and soc is None):
             continue
         energy = found.setdefault(drive_id, DriveEnergy())
+        if soc is not None:
+            if energy.soc_start is None:
+                energy.soc_start = soc
+            energy.soc_end = soc
+        if power is None:
+            continue
         energy.power_max = power if energy.power_max is None else max(energy.power_max, power)
         energy.power_min = power if energy.power_min is None else min(energy.power_min, power)
         if previous is not None and previous[0] == drive_id and 0 < timer - previous[1] <= MAX_STEP_SECONDS:
@@ -263,10 +270,13 @@ def _utc(epoch: int) -> datetime:
 
 
 def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: int) -> set[int]:
-    """Energy and power extremes of each drive the export covers; returns the ids of those drives.
+    """Energy and power extremes of each drive the export covers; returns the ids of the drives it stored.
 
-    A drive the export covers for less than ``COVERAGE_FLOOR`` of its duration gets nothing:
-    a partial sum and partial power extremes would pass for the whole drive.
+    A drive the export covers for no second or for less than ``COVERAGE_FLOOR`` of its duration
+    gets nothing: a partial sum and partial power extremes would pass for the whole drive.
+    A stored row is replaced only by an export that covers as much of the drive or more, and
+    keeps its levels only when the new export has none and the same coverage, so the energy and
+    the levels of a row always span the same seconds.
     """
     with store.conn.cursor() as cur:
         cur.execute(
@@ -280,9 +290,10 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
         ]
     found = drive_energy(windows, iter_samples(zip_path))
     energies = {
-        drive_id: found[drive_id]
+        drive_id: (found[drive_id], found[drive_id].seconds / (end - start))
         for drive_id, start, end in windows
-        if drive_id in found and found[drive_id].seconds >= COVERAGE_FLOOR * (end - start)
+        if drive_id in found and found[drive_id].seconds > 0
+        and found[drive_id].seconds >= COVERAGE_FLOOR * (end - start)
     }
     skipped = sorted({drive_id for drive_id, _start, _end in windows} - set(energies))
     if skipped:
@@ -291,22 +302,44 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
             Path(zip_path).name,
             skipped,
         )
+    stored: set[int] = set()
     with store.conn.cursor() as cur:
-        for drive_id, energy in energies.items():
+        for drive_id, (energy, coverage) in energies.items():
             cur.execute(
-                "INSERT INTO xpengmate_drive_energy (drive_id, energy_used_kwh, energy_recovered_kwh)"
-                " VALUES (%s, %s, %s) ON CONFLICT (drive_id) DO UPDATE SET"
+                "INSERT INTO xpengmate_drive_energy"
+                " (drive_id, energy_used_kwh, energy_recovered_kwh, soc_start, soc_end, coverage)"
+                " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (drive_id) DO UPDATE SET"
                 " energy_used_kwh = EXCLUDED.energy_used_kwh,"
-                " energy_recovered_kwh = EXCLUDED.energy_recovered_kwh",
-                (drive_id, round(energy.used_kwh, 3), round(energy.recovered_kwh, 3)),
+                " energy_recovered_kwh = EXCLUDED.energy_recovered_kwh,"
+                " soc_start = CASE WHEN EXCLUDED.soc_start IS NULL"
+                " AND xpengmate_drive_energy.coverage = EXCLUDED.coverage"
+                " THEN xpengmate_drive_energy.soc_start ELSE EXCLUDED.soc_start END,"
+                " soc_end = CASE WHEN EXCLUDED.soc_end IS NULL"
+                " AND xpengmate_drive_energy.coverage = EXCLUDED.coverage"
+                " THEN xpengmate_drive_energy.soc_end ELSE EXCLUDED.soc_end END,"
+                " coverage = EXCLUDED.coverage"
+                " WHERE xpengmate_drive_energy.coverage IS NULL"
+                " OR EXCLUDED.coverage >= xpengmate_drive_energy.coverage"
+                " RETURNING drive_id",
+                (
+                    drive_id,
+                    round(energy.used_kwh, 3),
+                    round(energy.recovered_kwh, 3),
+                    energy.soc_start,
+                    energy.soc_end,
+                    coverage,
+                ),
             )
+            if cur.fetchone() is None:
+                continue
+            stored.add(drive_id)
             cur.execute(
                 "UPDATE drives SET power_max = %s, power_min = %s WHERE id = %s",
                 (round(energy.power_max), round(energy.power_min), drive_id),
             )
     store.conn.commit()
-    _LOGGER.info("drive energy from %s: %d drives", Path(zip_path).name, len(energies))
-    return set(energies)
+    _LOGGER.info("drive energy from %s: %d drives", Path(zip_path).name, len(stored))
+    return stored
 
 
 def resolve_zip(path: str) -> str:
@@ -376,8 +409,8 @@ def enrich(store: Any, zip_path: str) -> int:
                 for position_id, soc, odometer, range_km, power in updates
             ],
         )
-        # Drive-level range figures, from the enriched positions. TeslaMate's
-        # efficiency dashboards use (start_range - end_range). Only empty fields
+        # Drive-level range figures, from the enriched positions. The range source
+        # of ``xpengmate_drive_kwh`` uses (start_range - end_range). Only empty fields
         # are filled: a live drive's first position can come minutes after the
         # car started moving, so its odometer and range are not the drive start.
         cur.execute(

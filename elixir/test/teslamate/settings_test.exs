@@ -540,6 +540,30 @@ defmodule TeslaMate.SettingsTest do
       assert %Car{efficiency: 0.15} = Log.get_car!(car.id)
     end
 
+    test "keeps the efficiency of a car with a battery row when the preferred range changes" do
+      data = [
+        {283.1, 353.9, nil, nil, 10.57, 57, 71, 60},
+        {259.7, 426.2, nil, nil, 25.56, 52, 85, 36}
+      ]
+
+      car_a = car_fixture(%{efficiency: 0.5})
+      car_b = car_fixture(%{efficiency: 0.5, eid: 43, vid: 43, vin: "12346F"})
+
+      Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [
+        car_a.id
+      ])
+
+      for car <- [car_a, car_b], do: :ok = insert_charging_processes(car, data)
+
+      assert {:ok, _settings} =
+               Settings.update_global_settings(Settings.get_global_settings!(), %{
+                 preferred_range: :ideal
+               })
+
+      assert %Car{efficiency: 0.5} = Log.get_car!(car_a.id)
+      assert %Car{efficiency: 0.15} = Log.get_car!(car_b.id)
+    end
+
     @valid_pos_attrs %{date: DateTime.utc_now(), latitude: 0.0, longitude: 0.0}
 
     defp insert_charging_processes(car, data) do

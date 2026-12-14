@@ -37,7 +37,9 @@ integration - and has been measured against the live car.
 Porting it to Elixir would be a rewrite of the riskiest part of the system for no
 functional gain. So the engine keeps it, and speaks TeslaMate's own "third-party
 API provider" protocol to the fork. The fork therefore stays close to upstream:
-its diff is branding, the history importer's schema concession, and configuration.
+its diff is branding, the history importer's schema concession, configuration,
+and the battery energy tables, view and efficiency guard described in
+[Who writes the energy data](#who-writes-the-energy-data).
 
 ## Where live telemetry comes from
 
@@ -123,6 +125,26 @@ live logger always has the position a charge started at. A historical charge fro
 an export has no coordinates, so the importer drops that `NOT NULL` rather than
 fabricating a latitude and longitude. Everything else keeps upstream's shape.
 
+## Who writes the energy data
+
+* The Elixir migration `20261206120000_create_xpengmate_drive_kwh` owns the fork
+  tables `xpengmate_drive_energy` and `xpengmate_battery` and the view
+  `xpengmate_drive_kwh`. The history service runs no DDL on them. Until they
+  exist, the history loop and the backfill skip the steps that use them, and
+  the export import keeps a zip pending and tries it again at the next sync.
+* `xpengmate_drive_energy`: the export import of the history service
+  (`export_enrich.py`) writes one row for each drive that an export covers for
+  90% of its duration or more. An export that covers less of a drive than the
+  stored row does not replace that row.
+* `xpengmate_battery`: the history loop (every 10 minutes by default) keeps one
+  row, the usable capacity setting of the car of its VIN. It deletes that row
+  when the setting is not a positive number, and the rows of other cars.
+* `cars.efficiency`: for a car with an `xpengmate_battery` row, the history
+  service writes it, in its loop and in the backfill: the usable capacity over
+  the median full range (range x 100 / SoC) of the latest positions.
+  `recalculate_efficiency` in `elixir/lib/teslamate/log.ex` skips that car. For
+  a car without the row, TeslaMate derives it from the charges, as upstream does.
+
 ## The settings API and the history service
 
 `/xpengmate` in the app is backed by two local services, plus an optional third:
@@ -159,8 +181,10 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
   history without database access or manual export downloads.
 * **Derived-column backfill**: `backfill_teslamate.py` fills the TeslaMate
   columns the historical import leaves empty (rated ranges, charger phases,
-  efficiency, positions.drive_id, geocoded addresses) from the exports,
-  positions and Nominatim, so the energy/capacity/location panels have data.
+  positions.drive_id, geocoded addresses) from the exports, positions and
+  Nominatim, so the energy/capacity/location panels have data. It sets
+  `cars.efficiency` from the range and SoC of the positions, only for a car with
+  an `xpengmate_battery` row.
 * **Outside temperature**: the engine's relay replaces
   `climate_state.outside_temp` with a configurable Home Assistant sensor, which
   TeslaMate then stores per position.
