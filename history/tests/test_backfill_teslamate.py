@@ -61,7 +61,11 @@ class _PsycopgStyleConnection:
 
 
 class _PostgresOnSqliteCursor(_ContextCursor):
-    """Rewrites the PostgreSQL forms of ``Backfill.run`` into SQLite."""
+    """Rewrites the PostgreSQL forms of ``Backfill.run`` into SQLite and fails as PostgreSQL does.
+
+    A missing table raises psycopg's error, and after a failed statement every statement
+    fails until a rollback.
+    """
 
     REWRITES = (
         (re.compile(r"::\w+"), ""),
@@ -69,15 +73,33 @@ class _PostgresOnSqliteCursor(_ContextCursor):
         (re.compile(r"UPDATE (\w+) (\w+) SET"), r"UPDATE \1 AS \2 SET"),
     )
 
+    def __init__(self, cursor, owner):
+        super().__init__(cursor)
+        self._owner = owner
+
     def execute(self, sql, params=()):
+        if self._owner.aborted:
+            raise backfill.psycopg.errors.InFailedSqlTransaction("current transaction is aborted")
         for pattern, replacement in self.REWRITES:
             sql = pattern.sub(replacement, sql)
-        super().execute(sql, params)
+        try:
+            super().execute(sql, params)
+        except sqlite3.OperationalError as error:
+            self._owner.aborted = True
+            if str(error).startswith("no such table"):
+                raise backfill.psycopg.errors.UndefinedTable(str(error)) from error
+            raise
 
 
 class _PostgresOnSqliteConnection(_PsycopgStyleConnection):
+    aborted = False
+
     def cursor(self):
-        return _PostgresOnSqliteCursor(self._db.cursor())
+        return _PostgresOnSqliteCursor(self._db.cursor(), self)
+
+    def rollback(self):
+        self.aborted = False
+        super().rollback()
 
 
 class BackfillRunTest(unittest.TestCase):
@@ -154,6 +176,20 @@ class BackfillRunTest(unittest.TestCase):
                 self.run_backfill()
                 self.assertEqual(self.ranges(), expected)
                 self.assertEqual(self.efficiency(), self.FACTOR)
+
+    def test_before_the_migration_creates_the_battery_table_the_run_leaves_the_factor_and_finishes(self):
+        self.db.execute("DROP TABLE xpengmate_battery")
+        self.db.execute("UPDATE cars SET efficiency = 0.5")
+        # The geofence link is the last step of the run.
+        self.db.execute("INSERT INTO geofences VALUES (1, 10.0, 20.0, 100, NULL, NULL, NULL)")
+        self.db.execute("INSERT INTO positions (id, car_id, latitude, longitude) VALUES (100, 1, 10.0, 20.0)")
+        self.db.execute("UPDATE charging_processes SET position_id = 100")
+        with self.assertLogs("xpengmate.backfill", "WARNING") as logs:
+            self.run_backfill()
+
+        self.assertEqual(self.efficiency(), 0.5)
+        self.assertEqual(self.db.execute("SELECT geofence_id FROM charging_processes").fetchone(), (1,))
+        self.assertEqual(len(logs.records), 1)
 
     def test_without_a_battery_row_the_run_leaves_the_factor(self):
         self.db.execute("DELETE FROM xpengmate_battery")

@@ -862,10 +862,14 @@ class Backfill:
         self.fill_charge_ranges_from_soc()
         self.normalise_charge_samples()
         self.classify_charge_type(merged)
-        with self.conn.cursor() as cur:
-            if battery.derive_efficiency(cur, self.car_id) is None:
-                _LOGGER.warning("cars.efficiency unchanged: no xpengmate_battery row or no range/SoC pairs")
-        self.conn.commit()
+        try:
+            with self.conn.cursor() as cur:
+                if battery.derive_efficiency(cur, self.car_id) is None:
+                    _LOGGER.warning("cars.efficiency unchanged: no xpengmate_battery row or no range/SoC pairs")
+            self.conn.commit()
+        except psycopg.errors.UndefinedTable:
+            self.conn.rollback()
+            _LOGGER.warning("cars.efficiency unchanged: xpengmate_battery does not exist yet (TeslaMate migration)")
         # Two passes: the first geocodes and links, the second catches any drive
         # whose address was created during that same pass but whose update did
         # not land (this is what left the Queensland drives unlinked and the
