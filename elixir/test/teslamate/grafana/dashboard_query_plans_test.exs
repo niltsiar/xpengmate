@@ -271,6 +271,24 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       assert_gross_consumption(car, 0.5 + 3.0 + 3 * 0.8, 21)
     end
 
+    test "counts a drive that ends before its start date and the drive before it", %{car: car} do
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      positions_drive_fixture(car, 3.0, [
+        {~U[2026-01-15 14:00:00Z], 64, 1020},
+        {~U[2026-01-15 14:30:00Z], 60, 1040}
+      ])
+
+      Repo.query!(
+        "UPDATE drives SET end_date = '2026-01-15 11:00:00' WHERE start_date = '2026-01-15 14:00:00'"
+      )
+
+      assert_gross_consumption(car, 4.0 + 3.0 + 2 * 0.8, 40)
+    end
+
     test "counts an open drive on positions by the SoC drop and the distance of its positions",
          %{car: car} do
       positions_drive_fixture(car, 4.0, [
