@@ -270,7 +270,7 @@ def _utc(epoch: int) -> datetime:
 
 
 def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: int) -> set[int]:
-    """Energy and power extremes of each drive the export covers; returns the ids of those drives.
+    """Energy and power extremes of each drive the export covers; returns the ids of the drives it stored.
 
     A drive the export covers for no second or for less than ``COVERAGE_FLOOR`` of its duration
     gets nothing: a partial sum and partial power extremes would pass for the whole drive.
@@ -302,6 +302,7 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
             Path(zip_path).name,
             skipped,
         )
+    stored: set[int] = set()
     with store.conn.cursor() as cur:
         for drive_id, (energy, coverage) in energies.items():
             cur.execute(
@@ -331,13 +332,14 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
             )
             if cur.fetchone() is None:
                 continue
+            stored.add(drive_id)
             cur.execute(
                 "UPDATE drives SET power_max = %s, power_min = %s WHERE id = %s",
                 (round(energy.power_max), round(energy.power_min), drive_id),
             )
     store.conn.commit()
-    _LOGGER.info("drive energy from %s: %d drives", Path(zip_path).name, len(energies))
-    return set(energies)
+    _LOGGER.info("drive energy from %s: %d drives", Path(zip_path).name, len(stored))
+    return stored
 
 
 def resolve_zip(path: str) -> str:

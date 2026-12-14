@@ -259,6 +259,17 @@ class StoreDriveEnergyTest(unittest.TestCase):
                 )
                 self.assertEqual(self.db.execute("SELECT power_max FROM drives WHERE id = 4").fetchone(), (36,))
 
+    def test_an_export_that_covers_less_of_a_stored_drive_does_not_count_it_as_stored(self):
+        self.store_drive_4(self.WHOLE)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertLogs("xpengmate.export", "INFO") as logs:
+                stored = export_enrich.store_drive_energy(
+                    self.store, export_zip(directory, "part.zip", self.PART), 1000, 2200
+                )
+
+        self.assertEqual(stored, {1})
+        self.assertIn("drive energy from part.zip: 1 drives", logs.output[-1])
+
     def test_an_export_without_levels_at_the_same_coverage_keeps_the_stored_levels(self):
         self.assertEqual(self.store_drive_4(self.WHOLE, self.WHOLE_WITHOUT_LEVELS), (85, 85, 1.0))
 
