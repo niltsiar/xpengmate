@@ -146,7 +146,7 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert Decimal.equal?(speed_regen, 30)
   end
 
-  test "the timeline parking energy needs no efficiency factor when the car did not move" do
+  test "the timeline parking energy needs no efficiency factor when the car moved 0.5 km or less" do
     car = car_fixture(nil)
     Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 80)", [car.id])
 
@@ -163,6 +163,11 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     positions_drive_fixture(car, 2.0, [
       {~U[2026-01-15 16:00:00Z], 58, 1040.3},
       {~U[2026-01-15 16:30:00Z], 55, 1050}
+    ])
+
+    positions_drive_fixture(car, 2.0, [
+      {~U[2026-01-15 18:00:00Z], 53, 1051},
+      {~U[2026-01-15 18:30:00Z], 50, 1060}
     ])
 
     {:ok, address} =
@@ -186,8 +191,9 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
     rows = run_panel_target(car, "timeline.json", 2, variables: %{"action_filter" => parking})
 
-    assert [nil, nil, kwh] = Enum.map(rows, &Enum.at(&1, 13))
-    assert_in_delta kwh, (63 - 66) * 0.8, 1.0e-9
+    assert [nil, nil, moved_little, not_moved] = Enum.map(rows, &Enum.at(&1, 13))
+    assert_in_delta moved_little, (58 - 60) * 0.8, 1.0e-9
+    assert_in_delta not_moved, (63 - 66) * 0.8, 1.0e-9
   end
 
   describe "the gross consumption of the shared query" do
