@@ -192,7 +192,7 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
       with_mocks [history_mock(%{"usable_battery_kwh" => 80.0}, self())] do
         assert {:ok, view, _html} = live(conn, "/xpengmate")
 
-        for {typed, sent} <- [{"", nil}, {"67.8", "67.8"}] do
+        for {typed, sent} <- [{"", nil}, {"  ", nil}, {"67.8", "67.8"}] do
           view
           |> form("#history-form", history: %{usable_battery_kwh: typed})
           |> render_submit()
@@ -223,7 +223,7 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
       with_mocks [mock] do
         assert {:ok, view, _html} = live(conn, "/xpengmate")
 
-        for {typed, expected} <- [{"", :error}, {"67.8", {:ok, "67.8"}}] do
+        for {typed, expected} <- [{"", :error}, {"  ", :error}, {"67.8", {:ok, "67.8"}}] do
           view
           |> form("#history-form", history: %{usable_battery_kwh: typed})
           |> render_submit()
@@ -231,6 +231,66 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
           assert_received {:history_config, payload}
           assert Map.fetch(payload, "usable_battery_kwh") == expected
         end
+      end
+    end
+
+    test "fills the form from the history service once it answers after an unreachable start",
+         %{conn: conn} do
+      {:ok, status} = Agent.start_link(fn -> {:error, "service unreachable"} end)
+
+      mock =
+        {Client, [],
+         [
+           engine_status: fn -> {:error, "service unreachable"} end,
+           history_status: fn -> Agent.get(status, & &1) end,
+           exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+           dataact_status: fn -> {:error, :not_configured} end
+         ]}
+
+      with_mocks [mock] do
+        assert {:ok, view, _html} = live(conn, "/xpengmate")
+
+        Agent.update(status, fn _ ->
+          {:ok, %{"configured" => false, "config" => %{"usable_battery_kwh" => 80.0}}}
+        end)
+
+        html = render_click(view, "refresh")
+
+        assert [%{"value" => "80.0"}] =
+                 attrs(html, "#history-form [name='history[usable_battery_kwh]']")
+      end
+    end
+
+    test "shows the capacity the history service uses after a save", %{conn: conn} do
+      # The service falls back to XPENG_USABLE_BATTERY_KWH once the stored value is cleared.
+      {:ok, config} = Agent.start_link(fn -> %{"usable_battery_kwh" => 80.0} end)
+
+      mock =
+        {Client, [],
+         [
+           engine_status: fn -> {:error, "service unreachable"} end,
+           history_status: fn ->
+             {:ok, %{"configured" => false, "config" => Agent.get(config, & &1)}}
+           end,
+           exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+           dataact_status: fn -> {:error, :not_configured} end,
+           put_history_config: fn _payload ->
+             Agent.update(config, fn _ -> %{"usable_battery_kwh" => "75"} end)
+             {:ok, %{}}
+           end
+         ]}
+
+      with_mocks [mock] do
+        assert {:ok, view, _html} = live(conn, "/xpengmate")
+
+        view
+        |> form("#history-form", history: %{usable_battery_kwh: ""})
+        |> render_submit()
+
+        send(view.pid, :reload)
+
+        assert [%{"value" => "75"}] =
+                 attrs(render(view), "#history-form [name='history[usable_battery_kwh]']")
       end
     end
   end
