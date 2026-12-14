@@ -59,7 +59,7 @@ TOKEN = os.environ.get("XPENGMATE_HISTORY_TOKEN", "")
 UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
-CAPACITY_INTERVAL = float(os.environ.get("HISTORY_CAPACITY_INTERVAL_SECONDS", "600"))
+CAPACITY_INTERVAL = 600
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -290,7 +290,7 @@ class HistoryService:
         self._session = aiohttp.ClientSession()
         if DATABASE_URL and ORPHAN_CLOSE_INTERVAL > 0:
             self._orphan_task = asyncio.create_task(self._close_orphans_forever())
-        if DATABASE_URL and CAPACITY_INTERVAL > 0:
+        if DATABASE_URL:
             self._capacity_task = asyncio.create_task(self._keep_capacity_forever())
         if DATABASE_URL and DRIVE_REPAIR_INTERVAL > 0:
             repair_settings = repair_drive_gaps.settings_from_env(os.environ)
