@@ -140,7 +140,7 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
   of the car of its VIN: the setting, else the capacity measured from the
   exports. It deletes that row when it has neither, and the rows of other cars.
   It keeps the row, the efficiency factor and the charge energy split in its
-  capacity loop (every 10 minutes by default), after each export import or sync
+  capacity loop (every 10 minutes), after each export import or sync
   and before its backfill, and after a change of the usable capacity or the VIN.
 * `cars.efficiency`: for a car with an `xpengmate_battery` row, the history
   service writes it, in its loop and in the backfill: the usable capacity over

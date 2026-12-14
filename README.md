@@ -380,7 +380,7 @@ while no capacity applies.
 
 A setting beats the measured capacity. When the measured capacity of 10 or more
 drives differs from the setting by more than 5%, the history service logs a
-warning with both values, once for each setting value. Keep the setting when it
+warning with both values, once for each car and setting value. Keep the setting when it
 is the usable capacity of your pack when new. A stored 87.5 kWh can come from
 an old default. To use the measured capacity, clear the field of the history
 card and remove `XPENG_USABLE_BATTERY_KWH` from `.env`.
@@ -466,6 +466,8 @@ These follow from what XPENG exposes, not from how the fork is wired:
 
 * **Charge energy**: "used" is the car's own session energy at its inlet. "Added" is
   estimated from the battery levels and the usable capacity by the history service.
+  A charge imported from an export or from the XPENG history keeps the measured
+  energies it was imported with.
 * **Outside temperature** without a configured sensor is the weather at the car,
   not an ambient sensor reading.
 * **Drive power** is `0` while driving (XPENG does not expose motor power to the
