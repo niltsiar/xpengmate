@@ -24,6 +24,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -58,6 +59,7 @@ TOKEN = os.environ.get("XPENGMATE_HISTORY_TOKEN", "")
 UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
+CAPACITY_INTERVAL = float(os.environ.get("HISTORY_CAPACITY_INTERVAL_SECONDS", "600"))
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -264,6 +266,8 @@ class HistoryService:
         self._uploading = False
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
+        self._capacity_task: asyncio.Task[Any] | None = None
+        self._capacity_lock = threading.Lock()
         self._usable_unset_logged = False
         self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
@@ -285,6 +289,8 @@ class HistoryService:
         self._session = aiohttp.ClientSession()
         if DATABASE_URL and ORPHAN_CLOSE_INTERVAL > 0:
             self._orphan_task = asyncio.create_task(self._close_orphans_forever())
+        if DATABASE_URL and CAPACITY_INTERVAL > 0:
+            self._capacity_task = asyncio.create_task(self._keep_capacity_forever())
         if DATABASE_URL and DRIVE_REPAIR_INTERVAL > 0:
             repair_settings = repair_drive_gaps.settings_from_env(os.environ)
             if repair_settings is not None:
@@ -301,6 +307,8 @@ class HistoryService:
             self._orphan_task.cancel()
         if self._repair_task is not None:
             self._repair_task.cancel()
+        if self._capacity_task is not None:
+            self._capacity_task.cancel()
         if self._session is not None:
             await self._session.close()
 
@@ -309,14 +317,32 @@ class HistoryService:
             try:
                 await asyncio.to_thread(self._close_orphans)
             except Exception:  # noqa: BLE001 - the database may not be up yet
-                _LOGGER.warning("orphan closer or charge energy split failed", exc_info=True)
+                _LOGGER.warning("orphan closer failed", exc_info=True)
             await asyncio.sleep(ORPHAN_CLOSE_INTERVAL)
 
     def _close_orphans(self) -> None:
         with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
             with connection.cursor() as cursor:
                 close_orphans(cursor)
-            self._split_charge_energy(connection)
+
+    async def _keep_capacity_forever(self) -> None:
+        while True:
+            await asyncio.to_thread(self._keep_capacity)
+            await asyncio.sleep(CAPACITY_INTERVAL)
+
+    def _keep_capacity(self) -> None:
+        """Keep the capacity row, the efficiency factor and the charge energy split current.
+
+        Runs in a worker thread: in its loop, after an import or a sync, and after a config change.
+        """
+        if not DATABASE_URL:
+            return
+        with self._capacity_lock:
+            try:
+                with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
+                    self._split_charge_energy(connection)
+            except Exception:  # noqa: BLE001 - the database may not be up yet
+                _LOGGER.warning("capacity upkeep or charge energy split failed", exc_info=True)
 
     def _split_charge_energy(self, connection: Any) -> None:
         settings = self.settings
@@ -333,6 +359,8 @@ class HistoryService:
                     battery.MIN_MEASURED_DRIVES,
                 )
                 self._usable_unset_logged = True
+        else:
+            self._usable_unset_logged = False
         split_charge_energy.run(connection, vin, usable_kwh)
 
     def _store_usable_kwh(self, connection: Any, vin: str, setting_kwh: float | None) -> float | None:
@@ -348,8 +376,11 @@ class HistoryService:
                 if car_id is None:
                     return setting_kwh
                 usable_kwh = battery.store_usable_kwh(cursor, car_id, setting_kwh, now)
-                if usable_kwh is not None and battery.derive_efficiency(cursor, car_id) is None:
-                    if not self._no_range_samples_logged:
+                self._battery_table_missing_logged = False
+                if usable_kwh is not None:
+                    if battery.derive_efficiency(cursor, car_id) is not None:
+                        self._no_range_samples_logged = False
+                    elif not self._no_range_samples_logged:
                         _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
                         self._no_range_samples_logged = True
                 return usable_kwh
@@ -437,6 +468,8 @@ class HistoryService:
             return web.json_response(
                 {"error": "usable_battery_kwh must be a positive number of kWh, or blank"}, status=400
             )
+        capacity_keys = ("usable_battery_kwh", "vin")
+        before = [self.settings.get(key) for key in capacity_keys]
         for key, value in update.items():
             if value in (None, ""):
                 # A blank secret keeps the stored one; a blank capacity clears it.
@@ -446,6 +479,8 @@ class HistoryService:
             self._config[key] = value
         write_json(CONFIG_PATH, self._config)
         _LOGGER.info("history configuration updated: %s", sorted(update))
+        if [self.settings.get(key) for key in capacity_keys] != before:
+            await asyncio.to_thread(self._keep_capacity)
         return web.json_response({"ok": True, "config": config_public(self.settings)})
 
     def _busy_reason(self) -> str | None:
@@ -632,6 +667,8 @@ class HistoryService:
                     except ValueError:
                         summary = {}
             if ok:
+                # The backfill derives the efficiency factor from the capacity row.
+                await asyncio.to_thread(self._keep_capacity)
                 # The imported rows start without TeslaMate's derived columns.
                 await self._run_backfill(environment, log, "export import")
         except Exception as exc:  # noqa: BLE001
@@ -804,6 +841,7 @@ class HistoryService:
                 pending = await asyncio.to_thread(self._pending_export_zips)
                 if pending:
                     await self._run_export_import(pending, environment, log)
+                await asyncio.to_thread(self._keep_capacity)
                 # Re-imported rows start without TeslaMate's derived columns
                 # (charger phases, rated ranges), so the sync is only
                 # complete once the backfill has run over the fresh data.

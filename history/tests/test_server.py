@@ -627,6 +627,7 @@ class OrphanCloserLoopTest(_ServerCase):
             mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
             mock.patch.object(server, "ORPHAN_CLOSE_INTERVAL", 0.01),
             mock.patch.object(server.HistoryService, "_close_orphans", lambda self: runs.append(1)),
+            mock.patch.object(server.HistoryService, "_keep_capacity", lambda self: None),
         ):
             await self.service.start()
             await asyncio.sleep(0.1)
@@ -640,39 +641,45 @@ class OrphanCloserLoopTest(_ServerCase):
         close.assert_not_called()
 
 
+def _capacity_db():
+    """A car with positions, a charge and the capacity tables; the other car has a battery row."""
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    db.executescript(
+        """
+        CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT, efficiency REAL, updated_at TIMESTAMP);
+        CREATE TABLE settings (preferred_range TEXT);
+        CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
+                                        source TEXT NOT NULL DEFAULT 'setting',
+                                        updated_at TIMESTAMP NOT NULL);
+        CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
+        CREATE TABLE positions (
+            id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
+            rated_battery_range_km REAL, ideal_battery_range_km REAL);
+        CREATE TABLE charging_processes (
+            id INTEGER PRIMARY KEY, car_id INTEGER, end_date TIMESTAMP, charge_energy_added REAL,
+            charge_energy_used REAL, start_battery_level INTEGER, end_battery_level INTEGER);
+        CREATE TABLE xpengmate_charge_energy_job (created_at TIMESTAMP NOT NULL);
+        INSERT INTO cars VALUES (1, 'TESTVIN0000000001', 0.5, NULL), (2, 'TESTVIN0000000002', 0.5, NULL);
+        INSERT INTO settings VALUES ('rated');
+        INSERT INTO xpengmate_charge_energy_job VALUES ('2026-03-01 00:00:00');
+        INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50);
+        INSERT INTO xpengmate_battery VALUES (2, 70.0, 'setting', '2026-03-01 00:00:00');
+        """
+    )
+    # Rated full ranges 420, 437.5, 440, 450 and 480 km: median 440 km.
+    for level, rated in ((100, 420.0), (80, 350.0), (50, 220.0), (40, 180.0), (20, 96.0)):
+        db.execute(
+            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
+            " VALUES (1, '2026-03-10 12:00:00', ?, ?)",
+            (level, rated),
+        )
+    return db
+
+
 class SplitChargeEnergyLoopTest(unittest.TestCase):
     def setUp(self):
-        self.db = sqlite3.connect(":memory:")
+        self.db = _capacity_db()
         self.addCleanup(self.db.close)
-        self.db.executescript(
-            """
-            CREATE TABLE cars (id INTEGER PRIMARY KEY, vin TEXT, efficiency REAL, updated_at TIMESTAMP);
-            CREATE TABLE settings (preferred_range TEXT);
-            CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
-                                            source TEXT NOT NULL DEFAULT 'setting',
-                                            updated_at TIMESTAMP NOT NULL);
-            CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
-            CREATE TABLE positions (
-                id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP, battery_level INTEGER,
-                rated_battery_range_km REAL, ideal_battery_range_km REAL);
-            CREATE TABLE charging_processes (
-                id INTEGER PRIMARY KEY, car_id INTEGER, end_date TIMESTAMP, charge_energy_added REAL,
-                charge_energy_used REAL, start_battery_level INTEGER, end_battery_level INTEGER);
-            CREATE TABLE xpengmate_charge_energy_job (created_at TIMESTAMP NOT NULL);
-            INSERT INTO cars VALUES (1, 'TESTVIN0000000001', 0.5, NULL), (2, 'TESTVIN0000000002', 0.5, NULL);
-            INSERT INTO settings VALUES ('rated');
-            INSERT INTO xpengmate_charge_energy_job VALUES ('2026-03-01 00:00:00');
-            INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50);
-            INSERT INTO xpengmate_battery VALUES (2, 70.0, 'setting', '2026-03-01 00:00:00');
-            """
-        )
-        # Rated full ranges 420, 437.5, 440, 450 and 480 km: median 440 km.
-        for level, rated in ((100, 420.0), (80, 350.0), (50, 220.0), (40, 180.0), (20, 96.0)):
-            self.db.execute(
-                "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
-                " VALUES (1, '2026-03-10 12:00:00', ?, ?)",
-                (level, rated),
-            )
         self.service = server.HistoryService()
 
     def split(self, usable):
@@ -766,6 +773,126 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                 self.assertEqual(self.efficiency(), 0.5)
 
 
+    def test_each_one_line_warning_shows_again_when_its_condition_returns(self):
+        for condition, clear, warning in (
+            (
+                "DELETE FROM xpengmate_capacity_now",
+                "INSERT INTO xpengmate_capacity_now VALUES (1, 85.0, 10)",
+                "no usable battery capacity",
+            ),
+            (
+                "ALTER TABLE xpengmate_battery RENAME TO battery_aside",
+                "ALTER TABLE battery_aside RENAME TO xpengmate_battery",
+                "xpengmate_battery is not migrated yet",
+            ),
+            (
+                "UPDATE positions SET battery_level = battery_level - 100",
+                "UPDATE positions SET battery_level = battery_level + 100",
+                "no observed range/SOC pairs",
+            ),
+        ):
+            with self.subTest(warning=warning):
+                self.setUp()
+                self.measured_drives(10)
+                with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
+                    for statement in (condition, None, clear, condition):
+                        if statement:
+                            self.db.execute(statement)
+                        self.split(None)
+                self.assertEqual(sum(warning in line for line in logs.output), 2, logs.output)
+
+
+class CapacityUpkeepTest(_ServerCase):
+    """The capacity upkeep against a SQLite database, outside the orphan closer."""
+
+    stored_config = {
+        "vin": "TESTVIN0000000001",
+        "usable_battery_kwh": "80",
+        "mode": "api",
+        "api_url": "https://example.invalid",
+        "api_key": "key",
+    }
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.db = _capacity_db()
+        self.addCleanup(self.db.close)
+        self.db.execute("DELETE FROM xpengmate_battery")
+        for patcher in (
+            mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
+            mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(self.db)),
+            mock.patch.object(server, "LAST_RUN_PATH", os.path.join(self.tmp.name, "last_run.json")),
+            mock.patch.object(server, "LOG_PATH", os.path.join(self.tmp.name, "sync.log")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def battery_rows(self):
+        return self.db.execute("SELECT car_id, usable_kwh, source FROM xpengmate_battery ORDER BY car_id").fetchall()
+
+    async def rows_at_backfill(self, run):
+        """The battery rows when ``run`` starts the backfill."""
+        seen = []
+
+        class Process:
+            returncode = 0
+
+            async def communicate(self):
+                return b"", None
+
+            async def wait(self):
+                return 0
+
+        def spawn(*args, **kwargs):
+            if "backfill_teslamate.py" in args:
+                seen.append(self.battery_rows())
+            return Process()
+
+        with mock.patch.object(server.asyncio, "create_subprocess_exec", side_effect=spawn):
+            await run()
+        return seen
+
+    async def test_an_export_import_and_a_sync_keep_the_capacity_before_the_backfill(self):
+        async def upload():
+            data = FormData()
+            data.add_field("file", b"PK\x03\x04", filename="export.zip")
+            response = await self.client.post("/exports", data=data)
+            self.assertEqual(response.status, 200)
+            await self.service._export_task
+
+        for name, run in (("export import", upload), ("sync", self.service._run_import)):
+            with self.subTest(name):
+                self.db.execute("DELETE FROM xpengmate_battery")
+                self.assertEqual(await self.rows_at_backfill(run), [[(1, 80.0, "setting")]])
+
+    async def test_a_put_of_the_capacity_or_the_vin_keeps_the_capacity_at_once(self):
+        await self.client.put("/config", json={"car_name": "G6"})
+        self.assertEqual(self.battery_rows(), [])
+        await self.client.put("/config", json={"usable_battery_kwh": "75"})
+        self.assertEqual(self.battery_rows(), [(1, 75.0, "setting")])
+        self.assertEqual(self.db.execute("SELECT efficiency FROM cars WHERE id = 1").fetchone(), (0.170455,))
+        await self.client.put("/config", json={"vin": "TESTVIN0000000002"})
+        self.assertEqual(self.battery_rows(), [(2, 75.0, "setting")])
+
+    async def test_the_upkeep_runs_while_the_orphan_closer_is_off_or_fails(self):
+        for interval in (0, 0.01):
+            with self.subTest(orphan_interval=interval):
+                self.db.execute("DELETE FROM xpengmate_battery")
+                with (
+                    mock.patch.object(server, "ORPHAN_CLOSE_INTERVAL", interval),
+                    mock.patch.object(server, "close_orphans", side_effect=RuntimeError("orphans")),
+                    self.assertLogs("xpengmate.history.server", "WARNING") if interval else contextlib.nullcontext(),
+                ):
+                    await self.service.start()
+                    try:
+                        async with asyncio.timeout(5):
+                            while not self.battery_rows():
+                                await asyncio.sleep(0.01)
+                    finally:
+                        await self.service.stop()
+                self.assertEqual(self.battery_rows(), [(1, 80.0, "setting")])
+
+
 class UploadReimportsOlderExportsTest(_ServerCase):
     env = {"XPENG_VIN": "TESTVIN0000000001"}
 
@@ -787,6 +914,7 @@ class UploadReimportsOlderExportsTest(_ServerCase):
         for patcher in (
             mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
             mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(db)),
+            mock.patch.object(server.HistoryService, "_keep_capacity", lambda self: None),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
