@@ -217,10 +217,13 @@ class StoreDriveEnergyTest(unittest.TestCase):
         self.assertEqual([row[0] for row in self.db.execute("SELECT drive_id FROM xpengmate_drive_energy")], [1])
         self.assertEqual(self.db.execute("SELECT power_max FROM drives WHERE id = 5").fetchone(), (0,))
 
-    def store_drive_4(self, rows):
+    def store_drive_4(self, *exports):
+        """Stores drive 4 from each export in turn; returns its stored levels and coverage."""
         self.db.execute("INSERT INTO drives VALUES (4, 1, ?, ?, 0, 0)", (utc(2000), utc(2120)))
         with tempfile.TemporaryDirectory() as directory:
-            export_enrich.store_drive_energy(self.store, export_zip(directory, "export.zip", rows), 1000, 2200)
+            for index, rows in enumerate(exports):
+                path = export_zip(directory, f"export{index}.zip", rows)
+                export_enrich.store_drive_energy(self.store, path, 1000, 2200)
         return self.db.execute(
             "SELECT soc_start, soc_end, coverage FROM xpengmate_drive_energy WHERE drive_id = 4"
         ).fetchone()
@@ -238,19 +241,29 @@ class StoreDriveEnergyTest(unittest.TestCase):
         self.assertEqual((soc_start, soc_end), (90, 88))
         self.assertAlmostEqual(coverage, 114 / 120)
 
-    def test_a_new_export_without_levels_keeps_the_stored_levels_and_replaces_the_coverage(self):
-        covered_in_part = [(t, 100.0, 85, 300.0, 400, 90) for t in range(1000, 2200) if not 2050 < t < 2056]
-        self.assertEqual(self.store_drive_4(covered_in_part)[:2], (85, 85))
-        no_levels = [(t, 100.0, 255, 300.0, 400, 90) for t in range(1000, 2200)]
-        with tempfile.TemporaryDirectory() as directory:
-            export_enrich.store_drive_energy(self.store, export_zip(directory, "again.zip", no_levels), 1000, 2200)
+    # Drive 4 is 120 s long: WHOLE covers all of it at 36 kW, PART 114 s of it at 40 kW.
+    WHOLE = [(t, 100.0, 85, 300.0, 400, 90) for t in range(1000, 2200)]
+    PART = [(t, 100.0, 80, 300.0, 400, 100) for t in range(1000, 2200) if not 2050 < t < 2056]
+    WHOLE_WITHOUT_LEVELS = [(t, 100.0, 255, 300.0, 400, 90) for t in range(1000, 2200)]
 
-        self.assertEqual(
-            self.db.execute(
-                "SELECT soc_start, soc_end, coverage FROM xpengmate_drive_energy WHERE drive_id = 4"
-            ).fetchone(),
-            (85, 85, 1.0),
-        )
+    def test_the_export_that_covers_more_of_a_drive_wins_in_either_order(self):
+        for order in ((self.WHOLE, self.PART), (self.PART, self.WHOLE)):
+            with self.subTest(first_covers_whole=order[0] is self.WHOLE):
+                self.db.execute("DELETE FROM drives WHERE id = 4")
+                self.db.execute("DELETE FROM xpengmate_drive_energy")
+
+                self.assertEqual(self.store_drive_4(*order), (85, 85, 1.0))
+                self.assertEqual(
+                    self.db.execute("SELECT energy_used_kwh FROM xpengmate_drive_energy WHERE drive_id = 4").fetchone(),
+                    (round(36 * 120 / 3600, 3),),
+                )
+                self.assertEqual(self.db.execute("SELECT power_max FROM drives WHERE id = 4").fetchone(), (36,))
+
+    def test_an_export_without_levels_at_the_same_coverage_keeps_the_stored_levels(self):
+        self.assertEqual(self.store_drive_4(self.WHOLE, self.WHOLE_WITHOUT_LEVELS), (85, 85, 1.0))
+
+    def test_an_export_without_levels_that_covers_more_drops_the_levels_of_the_partial_export(self):
+        self.assertEqual(self.store_drive_4(self.PART, self.WHOLE_WITHOUT_LEVELS), (None, None, 1.0))
 
 
 class _EnrichCursor:

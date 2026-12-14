@@ -274,6 +274,9 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
 
     A drive the export covers for no second or for less than ``COVERAGE_FLOOR`` of its duration
     gets nothing: a partial sum and partial power extremes would pass for the whole drive.
+    A stored row is replaced only by an export that covers as much of the drive or more, and
+    keeps its levels only when the new export has none and the same coverage, so the energy and
+    the levels of a row always span the same seconds.
     """
     with store.conn.cursor() as cur:
         cur.execute(
@@ -307,9 +310,16 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
                 " VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (drive_id) DO UPDATE SET"
                 " energy_used_kwh = EXCLUDED.energy_used_kwh,"
                 " energy_recovered_kwh = EXCLUDED.energy_recovered_kwh,"
-                " soc_start = COALESCE(EXCLUDED.soc_start, xpengmate_drive_energy.soc_start),"
-                " soc_end = COALESCE(EXCLUDED.soc_end, xpengmate_drive_energy.soc_end),"
-                " coverage = EXCLUDED.coverage",
+                " soc_start = CASE WHEN EXCLUDED.soc_start IS NULL"
+                " AND xpengmate_drive_energy.coverage = EXCLUDED.coverage"
+                " THEN xpengmate_drive_energy.soc_start ELSE EXCLUDED.soc_start END,"
+                " soc_end = CASE WHEN EXCLUDED.soc_end IS NULL"
+                " AND xpengmate_drive_energy.coverage = EXCLUDED.coverage"
+                " THEN xpengmate_drive_energy.soc_end ELSE EXCLUDED.soc_end END,"
+                " coverage = EXCLUDED.coverage"
+                " WHERE xpengmate_drive_energy.coverage IS NULL"
+                " OR EXCLUDED.coverage >= xpengmate_drive_energy.coverage"
+                " RETURNING drive_id",
                 (
                     drive_id,
                     round(energy.used_kwh, 3),
@@ -319,6 +329,8 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
                     coverage,
                 ),
             )
+            if cur.fetchone() is None:
+                continue
             cur.execute(
                 "UPDATE drives SET power_max = %s, power_min = %s WHERE id = %s",
                 (round(energy.power_max), round(energy.power_min), drive_id),
