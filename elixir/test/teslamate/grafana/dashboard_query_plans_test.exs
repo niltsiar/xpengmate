@@ -105,6 +105,25 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert_in_delta overview, 200.0 * (33 + 60) / (30 + 60), 1.0e-9
   end
 
+  test "the temperature efficiency has no speed for 0 minutes and no efficiency for net regen" do
+    car = car_fixture()
+    zero_minutes = drive_fixture(car, 2, {0.4, 0.0})
+    net_regen = drive_fixture(car, 3, {1.0, 2.5})
+
+    for {drive_id, duration_min, outside_temp} <- [{zero_minutes, 0, 10}, {net_regen, 6, 20}] do
+      Repo.query!(
+        "UPDATE drives SET duration_min = $2, outside_temp_avg = $3 WHERE id = $1",
+        [drive_id, duration_min, outside_temp]
+      )
+    end
+
+    assert [[_, nil, _, _, speed_regen], [_, efficiency, _, _, nil]] =
+             run_panel_target(car, "efficiency.json", 2)
+
+    assert_in_delta efficiency, 2 * 0.15 / 0.4, 1.0e-9
+    assert Decimal.equal?(speed_regen, 30)
+  end
+
   describe "the gross consumption of the shared query" do
     setup do
       car = car_fixture()
@@ -199,6 +218,8 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       """,
       [drive.id, used, recovered]
     )
+
+    drive.id
   end
 
   defp charge_fixture(car, {start_level, end_level}, energy_added, energy_used \\ nil) do
