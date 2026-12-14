@@ -311,7 +311,7 @@ columns TeslaMate normally derives live: drive/charge rated ranges (from the
 exports, positions or SoC), `charger_phases` so AC/DC is not "everything DC",
 the rated range of each charge sample, copied from its ideal range (Battery
 Health takes the maximum range at 100% SoC from them), `cars.efficiency`
-(only when the usable capacity is set; see [Energy sources](#energy-sources)),
+(only when the history service has a usable capacity; see [Energy sources](#energy-sources)),
 `positions.drive_id`, and start/end/charge addresses via Nominatim (cached, 1
 req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
 
@@ -335,7 +335,7 @@ each drive it takes the first source that exists:
 | Source | Net drive energy | Needs |
 |---|---|---|
 | `measured` | pack voltage x current from an export: discharged minus regenerated | an uploaded export that covers at least 90% of the drive |
-| `soc` | SoC drop x usable capacity | the usable capacity set, and a SoC at the start and end of the drive |
+| `soc` | SoC drop x usable capacity | a usable capacity (set, or measured from the exports), and a SoC at the start and end of the drive |
 | `range` | range drop x `cars.efficiency` | a range at the start and end of the drive, and an efficiency factor |
 
 XPENG cars show Dynamic range by default. Dynamic range adapts to your recent
@@ -357,21 +357,40 @@ outside the covered share is not counted. On the exports of one G6 that time
 was less than 2 s per drive. The battery capacity of Battery Health uses only
 measured drives with a coverage of 98% or more.
 
-**Usable capacity.** Set `XPENG_USABLE_BATTERY_KWH` in `.env`, or the *Usable
-battery (kWh)* field of the history card on `/xpengmate`. The default is 87.5
-kWh, the usable capacity of the XPENG G6 (a 91 kWh gross pack with a 3.5 kWh
-buffer). Those numbers are G6 values. For any other pack, set its own usable
-capacity. The history service copies the setting into the table
-`xpengmate_battery` and deletes that row when the setting is not a positive
-number. Without the row, the view has no `soc` source, and the history service
-does not write the efficiency factor.
+**Usable capacity.** Set the usable capacity of the pack when new, from its
+specification, in the *Usable battery (kWh)* field of the history card on
+`/xpengmate`, or as `XPENG_USABLE_BATTERY_KWH` in `.env`. There is no default:
+the VIN does not tell the pack, and one model ships with packs of different
+sizes. The field accepts a point or a comma as the decimal separator. It shows
+the value the history service uses: the stored value, else
+`XPENG_USABLE_BATTERY_KWH`. A save of the card stores the shown value, so a
+later change of `XPENG_USABLE_BATTERY_KWH` applies only after you clear the
+field. A blank field clears the stored value, and `XPENG_USABLE_BATTERY_KWH`
+then applies when it is set. Without a setting, the history service uses the
+capacity measured from the exports, once 10 drives with a measured capacity
+exist: the "Usable (now)" of Battery Health, sum(net energy) x 100 / sum(SoC
+drop) over the latest 100 of those drives. The history service keeps the
+capacity in the table `xpengmate_battery` with the source `setting` or
+`measured`, and deletes the row when it has neither. Battery Health shows only
+a `setting` row as "Usable (new)". Without the row, the view has no `soc`
+source, the history service does not write the efficiency factor or split the
+charge energy, and a drive without an export gets its energy from the `range`
+source, which Dynamic range makes wrong. The history service logs a warning
+while no capacity applies.
 
-**Efficiency factor.** While the usable capacity is set, the history service
+A setting beats the measured capacity. When the measured capacity of 10 or more
+drives differs from the setting by more than 5%, the history service logs a
+warning with both values, once for each car and setting value. Keep the setting when it
+is the usable capacity of your pack when new. A stored 87.5 kWh can come from
+an old default. To use the measured capacity, clear the field of the history
+card and remove `XPENG_USABLE_BATTERY_KWH` from `.env`.
+
+**Efficiency factor.** While the history service has a usable capacity, it
 owns `cars.efficiency`. It is the usable capacity divided by the median full
 range. The full range of a position is its range x 100 / SoC. The median reads
 the latest 5000 positions with a SoC of 15% or more and a range, and skips a
 full range that is not between 100 and 1200 km. TeslaMate's own recalculation
-then skips that car. Without the usable capacity, TeslaMate derives the factor
+then skips that car. Without a usable capacity, TeslaMate derives the factor
 from the charges.
 
 **Installs without the history service**, such as the Nix module, have no
@@ -398,19 +417,21 @@ TeslaMate's dashboards, rebranded and extended:
   drop for parked gaps.
 * **Battery Health**: "Usable (new)" is the usable capacity setting, unless the
   *Custom Battery Capacity (kWh) when new* box holds a value above 0 (default
-  0). Without the setting and without that value, it is the median of charge
-  energy added / SoC rise. "Usable (now)" is the discharge-side capacity: the
-  measured drive energy per 100% SoC drop, over the latest 100 measured drives
-  with a SoC drop of at least 5% and a coverage of at least 98%. One such drive
-  is enough for a value. Without one, and only when the usable capacity is not
-  set, it is the charge energy added per 100% SoC rise over the latest 100
-  charges with a rise of at least 5%. With the usable capacity set, the history
-  service calculates the charge energy from the SoC rise, so the charges cannot
-  give the capacity, and the panel shows no value until an uploaded export
-  gives a measured drive. It does not use the range estimate of the car.
+  0). A measured capacity is never "Usable (new)", so it stays empty until the
+  setting or the box gives a value. Without any usable capacity in the history
+  service and without that value, it is the median of charge energy added / SoC
+  rise. "Usable (now)" is the discharge-side capacity: the measured drive energy
+  per 100% SoC drop, over the latest 100 measured drives with a SoC drop of at
+  least 5% and a coverage of at least 98%. One such drive is enough for a
+  value. Without one, and only when the history service has no usable capacity,
+  it is the charge energy added per 100% SoC rise over the latest 100 charges
+  with a rise of at least 5%. With a usable capacity, the history service
+  calculates the charge energy from the SoC rise, so the charges cannot give
+  the capacity, and the panel shows no value until an uploaded export gives a
+  measured drive. It does not use the range estimate of the car.
 * **Vampire Drain** reads the parked energy as SoC drop x usable capacity. It
-  falls back to range drop x efficiency factor when the usable capacity is not
-  set.
+  falls back to range drop x efficiency factor when the history service has no
+  usable capacity.
 * **Charges** shows the AC/DC split from `charger_phases` (86 AC / 19 DC on the
   reference car). The EVConduit import writes the phase itself (AC = 1, DC =
   NULL) and every sync runs the derived-column backfill afterwards, so the split
@@ -445,6 +466,8 @@ These follow from what XPENG exposes, not from how the fork is wired:
 
 * **Charge energy**: "used" is the car's own session energy at its inlet. "Added" is
   estimated from the battery levels and the usable capacity by the history service.
+  A charge imported from an export or from the XPENG history keeps the measured
+  energies it was imported with.
 * **Outside temperature** without a configured sensor is the weather at the car,
   not an ambient sensor reading.
 * **Drive power** is `0` while driving (XPENG does not expose motor power to the

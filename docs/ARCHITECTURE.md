@@ -136,9 +136,12 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
   (`export_enrich.py`) writes one row for each drive that an export covers for
   90% of its duration or more. An export that covers less of a drive than the
   stored row does not replace that row.
-* `xpengmate_battery`: the history loop (every 10 minutes by default) keeps one
-  row, the usable capacity setting of the car of its VIN. It deletes that row
-  when the setting is not a positive number, and the rows of other cars.
+* `xpengmate_battery`: the history service keeps one row, the usable capacity
+  of the car of its VIN: the setting, else the capacity measured from the
+  exports. It deletes that row when it has neither, and the rows of other cars.
+  It keeps the row, the efficiency factor and the charge energy split in its
+  capacity loop (every 10 minutes), after each export import or sync
+  and before its backfill, and after a change of the usable capacity or the VIN.
 * `cars.efficiency`: for a car with an `xpengmate_battery` row, the history
   service writes it, in its loop and in the backfill: the usable capacity over
   the median full range (range x 100 / SoC) of the latest positions.

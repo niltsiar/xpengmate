@@ -24,6 +24,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -58,6 +59,7 @@ TOKEN = os.environ.get("XPENGMATE_HISTORY_TOKEN", "")
 UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
+CAPACITY_INTERVAL = 600
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -264,9 +266,12 @@ class HistoryService:
         self._uploading = False
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
+        self._capacity_task: asyncio.Task[Any] | None = None
+        self._capacity_lock = threading.Lock()
         self._usable_unset_logged = False
         self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
+        self._drifted_setting_logged: tuple[int, float] | None = None
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -285,6 +290,8 @@ class HistoryService:
         self._session = aiohttp.ClientSession()
         if DATABASE_URL and ORPHAN_CLOSE_INTERVAL > 0:
             self._orphan_task = asyncio.create_task(self._close_orphans_forever())
+        if DATABASE_URL:
+            self._capacity_task = asyncio.create_task(self._keep_capacity_forever())
         if DATABASE_URL and DRIVE_REPAIR_INTERVAL > 0:
             repair_settings = repair_drive_gaps.settings_from_env(os.environ)
             if repair_settings is not None:
@@ -301,6 +308,8 @@ class HistoryService:
             self._orphan_task.cancel()
         if self._repair_task is not None:
             self._repair_task.cancel()
+        if self._capacity_task is not None:
+            self._capacity_task.cancel()
         if self._session is not None:
             await self._session.close()
 
@@ -309,53 +318,99 @@ class HistoryService:
             try:
                 await asyncio.to_thread(self._close_orphans)
             except Exception:  # noqa: BLE001 - the database may not be up yet
-                _LOGGER.warning("orphan closer or charge energy split failed", exc_info=True)
+                _LOGGER.warning("orphan closer failed", exc_info=True)
             await asyncio.sleep(ORPHAN_CLOSE_INTERVAL)
 
     def _close_orphans(self) -> None:
         with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
             with connection.cursor() as cursor:
                 close_orphans(cursor)
-            self._split_charge_energy(connection)
+
+    async def _keep_capacity_forever(self) -> None:
+        while True:
+            await asyncio.to_thread(self._keep_capacity)
+            await asyncio.sleep(CAPACITY_INTERVAL)
+
+    def _keep_capacity(self) -> None:
+        """Keep the capacity row, the efficiency factor and the charge energy split current.
+
+        Runs in a worker thread: in its loop, after an import or a sync, and after a config change.
+        """
+        if not DATABASE_URL:
+            return
+        with self._capacity_lock:
+            try:
+                # PUT /config waits for this, so a database that never answers must not hold it past
+                # the 25 s receive timeout of the TeslaMate client.
+                with psycopg.connect(DATABASE_URL, autocommit=True, connect_timeout=5) as connection:
+                    self._split_charge_energy(connection)
+            except Exception:  # noqa: BLE001 - the database may not be up yet
+                _LOGGER.warning("capacity upkeep or charge energy split failed", exc_info=True)
 
     def _split_charge_energy(self, connection: Any) -> None:
         settings = self.settings
-        usable_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
-        if usable_kwh is None and not self._usable_unset_logged:
-            _LOGGER.info("charge energy split is off: set XPENG_USABLE_BATTERY_KWH")
-            self._usable_unset_logged = True
+        setting_kwh = split_charge_energy.parse_usable_kwh(settings.get("usable_battery_kwh"))
         vin = str(settings.get("vin") or "")
-        battery_stored = self._store_usable_kwh(connection, vin, usable_kwh)
+        usable_kwh = self._store_usable_kwh(connection, vin, setting_kwh)
         if usable_kwh is None:
-            return
+            if not self._usable_unset_logged:
+                _LOGGER.warning(
+                    "no usable battery capacity: the charge energy split is off and drives without"
+                    " an export use the range energy; set XPENG_USABLE_BATTERY_KWH or the usable"
+                    " battery field of the history card, or import exports of %d drives with a"
+                    " measured capacity",
+                    battery.MIN_MEASURED_DRIVES,
+                )
+                self._usable_unset_logged = True
+        else:
+            self._usable_unset_logged = False
         split_charge_energy.run(connection, vin, usable_kwh)
-        if battery_stored:
-            self._derive_efficiency(connection, vin)
 
-    def _store_usable_kwh(self, connection: Any, vin: str, usable_kwh: float | None) -> bool:
-        """Keep the ``xpengmate_battery`` row; False while the TeslaMate migration has not created its table."""
+    def _store_usable_kwh(self, connection: Any, vin: str, setting_kwh: float | None) -> float | None:
+        """Keep the ``xpengmate_battery`` row and the efficiency factor; return the capacity for the split.
+
+        While the TeslaMate migrations have not created the table, the view or the source column,
+        the split uses the setting and neither is kept.
+        """
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         try:
             with connection.transaction(), connection.cursor() as cursor:
                 car_id = repair_drive_gaps.find_car(cursor, vin)
-                if car_id is not None:
-                    battery.store_usable_kwh(cursor, car_id, usable_kwh, now)
-        except psycopg.errors.UndefinedTable:
+                if car_id is None:
+                    return setting_kwh
+                usable_kwh = battery.store_usable_kwh(cursor, car_id, setting_kwh, now)
+                self._battery_table_missing_logged = False
+                self._report_drifted_setting(cursor, car_id, setting_kwh)
+                if usable_kwh is not None:
+                    if battery.derive_efficiency(cursor, car_id) is not None:
+                        self._no_range_samples_logged = False
+                    elif not self._no_range_samples_logged:
+                        _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
+                        self._no_range_samples_logged = True
+                return usable_kwh
+        except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
             if not self._battery_table_missing_logged:
-                _LOGGER.info("xpengmate_battery does not exist yet: waiting for the TeslaMate migration")
+                _LOGGER.warning("xpengmate_battery is not migrated yet: waiting for the TeslaMate migration")
                 self._battery_table_missing_logged = True
-            return False
-        return True
+            return setting_kwh
 
-    def _derive_efficiency(self, connection: Any, vin: str) -> None:
-        with connection.cursor() as cursor:
-            car_id = repair_drive_gaps.find_car(cursor, vin)
-            if car_id is None:
-                return
-            derived = battery.derive_efficiency(cursor, car_id)
-            if derived is None and not self._no_range_samples_logged:
-                _LOGGER.warning("no observed range/SOC pairs to derive efficiency from")
-                self._no_range_samples_logged = True
+    def _report_drifted_setting(self, cursor: Any, car_id: int, setting_kwh: float | None) -> None:
+        """Warn once per car and setting value that is more than ``SETTING_DRIFT`` from the measured capacity."""
+        measured_kwh = battery.measured_kwh(cursor, car_id) if setting_kwh is not None else None
+        if measured_kwh is None or abs(measured_kwh - setting_kwh) <= battery.SETTING_DRIFT * setting_kwh:
+            self._drifted_setting_logged = None
+        elif self._drifted_setting_logged != (car_id, setting_kwh):
+            _LOGGER.warning(
+                "the usable capacity setting of %.1f kWh differs by more than %d%% from the capacity"
+                " measured from the exports, %.1f kWh. Keep the setting when it is the capacity of the"
+                " pack when new; a stored 87.5 kWh can come from an old default. To use the measured"
+                " capacity, clear the usable battery field of the history card and remove"
+                " XPENG_USABLE_BATTERY_KWH from .env",
+                setting_kwh,
+                round(battery.SETTING_DRIFT * 100),
+                measured_kwh,
+            )
+            self._drifted_setting_logged = (car_id, setting_kwh)
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:
@@ -428,12 +483,26 @@ class HistoryService:
             return web.json_response(
                 {"error": f"unknown settings: {', '.join(sorted(unknown))}"}, status=400
             )
+        usable = update.get("usable_battery_kwh")
+        if isinstance(usable, str):
+            usable = update["usable_battery_kwh"] = usable.strip()
+        if usable not in (None, "") and split_charge_energy.parse_usable_kwh(usable) is None:
+            return web.json_response(
+                {"error": "usable_battery_kwh must be a positive number of kWh, or blank"}, status=400
+            )
+        capacity_keys = ("usable_battery_kwh", "vin")
+        before = [self.settings.get(key) for key in capacity_keys]
         for key, value in update.items():
             if value in (None, ""):
+                # A blank secret keeps the stored one; a blank capacity clears it.
+                if key == "usable_battery_kwh":
+                    self._config.pop(key, None)
                 continue
             self._config[key] = value
         write_json(CONFIG_PATH, self._config)
         _LOGGER.info("history configuration updated: %s", sorted(update))
+        if [self.settings.get(key) for key in capacity_keys] != before:
+            await asyncio.to_thread(self._keep_capacity)
         return web.json_response({"ok": True, "config": config_public(self.settings)})
 
     def _busy_reason(self) -> str | None:
@@ -592,9 +661,6 @@ class HistoryService:
             {
                 "XPENGMATE_DATABASE_URL": DATABASE_URL,
                 "XPENG_VIN": str(settings.get("vin") or ""),
-                "XPENG_USABLE_BATTERY_KWH": str(
-                    settings.get("usable_battery_kwh") or "87.5"
-                ),
                 "PYTHONUNBUFFERED": "1",
             }
         )
@@ -623,6 +689,8 @@ class HistoryService:
                     except ValueError:
                         summary = {}
             if ok:
+                # The backfill derives the efficiency factor from the capacity row.
+                await asyncio.to_thread(self._keep_capacity)
                 # The imported rows start without TeslaMate's derived columns.
                 await self._run_backfill(environment, log, "export import")
         except Exception as exc:  # noqa: BLE001
@@ -752,9 +820,6 @@ class HistoryService:
             {
                 "XPENGMATE_DATABASE_URL": DATABASE_URL,
                 "XPENG_VIN": str(settings.get("vin") or ""),
-                "XPENG_USABLE_BATTERY_KWH": str(
-                    settings.get("usable_battery_kwh") or "87.5"
-                ),
                 "XPENG_CAR_NAME": str(settings.get("car_name") or "XPeng"),
                 "XPENG_EXPORT_ZIP": str(self._config.get("export_zip") or ""),
                 "PYTHONUNBUFFERED": "1",
@@ -798,6 +863,7 @@ class HistoryService:
                 pending = await asyncio.to_thread(self._pending_export_zips)
                 if pending:
                     await self._run_export_import(pending, environment, log)
+                await asyncio.to_thread(self._keep_capacity)
                 # Re-imported rows start without TeslaMate's derived columns
                 # (charger phases, rated ranges), so the sync is only
                 # complete once the backfill has run over the fresh data.

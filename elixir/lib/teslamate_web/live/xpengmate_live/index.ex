@@ -28,6 +28,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         loading: true,
         hydrating: false,
         pending_save: false,
+        history_loaded: false,
         engine: nil,
         history: nil,
         exports: nil,
@@ -83,6 +84,8 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
   # over what the user typed, which is how the page proves the change stuck.
   defp maybe_hydrate(%{assigns: %{hydrating: false}} = socket), do: hydrate_forms(socket)
   defp maybe_hydrate(%{assigns: %{pending_save: true}} = socket), do: hydrate_forms(socket)
+  # The history service was unreachable when the forms were filled.
+  defp maybe_hydrate(%{assigns: %{history_loaded: false}} = socket), do: hydrate_history(socket)
   defp maybe_hydrate(socket), do: socket
 
   # One poll chain: a manual refresh or a save reload while the timer is pending
@@ -119,7 +122,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       %{
         "source" => params["source"],
         "vin" => params["vin"],
-        "usable_battery_kwh" => params["usable_battery_kwh"],
         "provider_url" => params["provider_url"],
         "provider_token" => params["provider_token"],
         "ha_url" => params["ha_url"],
@@ -239,11 +241,19 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         "api_key" => params["api_key"],
         "vin" => params["vin"],
         "export_zip" => params["export_zip"],
-        "usable_battery_kwh" => params["usable_battery_kwh"],
         "car_name" => params["car_name"]
       }
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
+
+    # A blank secret keeps the stored one; a blank capacity (nil) clears it,
+    # but only in a form filled from the stored config.
+    payload =
+      case {String.trim(params["usable_battery_kwh"] || ""), socket.assigns.history_loaded} do
+        {"", false} -> payload
+        {"", true} -> Map.put(payload, "usable_battery_kwh", nil)
+        {usable_kwh, _loaded} -> Map.put(payload, "usable_battery_kwh", usable_kwh)
+      end
 
     case Client.put_history_config(payload) do
       {:ok, _} ->
@@ -251,7 +261,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
 
         {:noreply,
          socket
-         |> assign(history_form: to_form(params, as: :history))
+         |> assign(history_form: to_form(params, as: :history), pending_save: true)
          |> put_flash(:info, gettext("History source saved."))}
 
       {:error, reason} ->
@@ -311,7 +321,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
           %{
             "source" => config["source"] || "provider",
             "vin" => config["vin"] || "",
-            "usable_battery_kwh" => to_string(config["usable_battery_kwh"] || "87.5"),
             "provider_url" => config["provider_url"] || "",
             "provider_token" => "",
             "ha_url" => config["ha_url"] || "",
@@ -324,6 +333,15 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
           nil
       end
 
+    socket
+    |> then(fn socket ->
+      if source, do: assign(socket, source_form: to_form(source, as: :source)), else: socket
+    end)
+    |> hydrate_history()
+    |> assign(hydrating: true, pending_save: false)
+  end
+
+  defp hydrate_history(socket) do
     history =
       case socket.assigns.history do
         %{"config" => config} when is_map(config) ->
@@ -335,7 +353,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
             "api_key" => "",
             "vin" => config["vin"] || "",
             "export_zip" => config["export_zip"] || "",
-            "usable_battery_kwh" => to_string(config["usable_battery_kwh"] || "87.5"),
+            "usable_battery_kwh" => to_string(config["usable_battery_kwh"]),
             "car_name" => config["car_name"] || ""
           }
 
@@ -343,14 +361,9 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
           nil
       end
 
-    socket
-    |> then(fn socket ->
-      if source, do: assign(socket, source_form: to_form(source, as: :source)), else: socket
-    end)
-    |> then(fn socket ->
-      if history, do: assign(socket, history_form: to_form(history, as: :history)), else: socket
-    end)
-    |> assign(hydrating: true, pending_save: false)
+    if history,
+      do: assign(socket, history_form: to_form(history, as: :history), history_loaded: true),
+      else: socket
   end
 
   defp source_params(params) do
@@ -358,7 +371,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       %{
         "source" => "ha",
         "vin" => "",
-        "usable_battery_kwh" => "87.5",
         "provider_url" => "",
         "provider_token" => "",
         "ha_url" => "",
@@ -379,7 +391,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         "api_key" => "",
         "vin" => "",
         "export_zip" => "",
-        "usable_battery_kwh" => "87.5",
+        "usable_battery_kwh" => "",
         "car_name" => ""
       },
       params

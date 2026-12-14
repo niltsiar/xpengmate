@@ -201,15 +201,6 @@
                   <input class="input" type="text" name="source[vin]" value={@source_form.params["vin"]} />
                 </div>
               </div>
-              <div class="field">
-                <label class="label">{gettext("Usable battery capacity (kWh)")}</label>
-                <div class="control">
-                  <input class="input" type="text" name="source[usable_battery_kwh]" value={@source_form.params["usable_battery_kwh"]} />
-                </div>
-                <p class="help">
-                  {gettext("Only used to estimate live charge energy; XPENG does not publish it.")}
-                </p>
-              </div>
             </div>
           </div>
 
@@ -438,6 +429,11 @@
                     <div class="control">
                       <input class="input is-small" type="text" name="history[usable_battery_kwh]" value={@history_form.params["usable_battery_kwh"]} />
                     </div>
+                    <p class="help">
+                      {gettext(
+                        "The usable capacity of the pack when new, from its specification, such as 80.5 or 80,5. The field shows the value the service uses: the stored value, else XPENG_USABLE_BATTERY_KWH. Saving the card stores the shown value, so a later change of XPENG_USABLE_BATTERY_KWH applies only after you clear the field. Blank clears it: then XPENG_USABLE_BATTERY_KWH applies when set, else the capacity measured from the exports once 10 drives with a measured capacity exist. Without a capacity and without exports, the drive energy comes from the range, which Dynamic range makes wrong."
+                      )}
+                    </p>
                   </div>
                   <div class="field">
                     <label class="label is-small">{gettext("Car name")}</label>

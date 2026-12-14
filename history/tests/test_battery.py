@@ -17,42 +17,76 @@ class StoreUsableKwhTest(unittest.TestCase):
         self.db.executescript(
             """
             CREATE TABLE xpengmate_battery (car_id INTEGER PRIMARY KEY, usable_kwh REAL NOT NULL,
+                                            source TEXT NOT NULL DEFAULT 'setting',
                                             updated_at TIMESTAMP NOT NULL);
+            CREATE TABLE xpengmate_capacity_now (car_id INTEGER, capacity_kwh REAL, drives INTEGER);
             """
         )
-        self.other_car_row = (2, 70.0, NOW - timedelta(days=3))
-        self.db.execute("INSERT INTO xpengmate_battery VALUES (?, ?, ?)", self.other_car_row)
+        self.other_car_row = (2, 70.0, "setting", NOW - timedelta(days=3))
+        self.db.execute("INSERT INTO xpengmate_battery VALUES (?, ?, ?, ?)", self.other_car_row)
         self.cursor = _PsycopgStyleCursor(self.db.cursor())
 
     def rows(self):
         return self.db.execute("SELECT * FROM xpengmate_battery ORDER BY car_id").fetchall()
 
+    def store(self, setting_kwh, now=NOW):
+        return battery.store_usable_kwh(self.cursor, 1, setting_kwh, now)
+
+    def measured_drives(self, count, car_id=1, capacity_kwh=85.0):
+        self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (?, ?, ?)", (car_id, capacity_kwh, count))
+
     def test_a_valid_value_is_inserted_for_the_car(self):
-        battery.store_usable_kwh(self.cursor, 1, 87.5, NOW)
-        self.assertEqual(self.rows(), [(1, 87.5, NOW)])
+        self.assertEqual(self.store(87.5), 87.5)
+        self.assertEqual(self.rows(), [(1, 87.5, "setting", NOW)])
 
     def test_a_changed_value_is_updated_with_the_time(self):
-        battery.store_usable_kwh(self.cursor, 1, 87.5, NOW)
+        self.store(87.5)
         later = NOW + timedelta(hours=1)
-        battery.store_usable_kwh(self.cursor, 1, 90.0, later)
-        self.assertEqual(self.rows(), [(1, 90.0, later)])
+        self.store(90.0, later)
+        self.assertEqual(self.rows(), [(1, 90.0, "setting", later)])
 
     def test_the_same_value_does_not_touch_the_row(self):
-        battery.store_usable_kwh(self.cursor, 1, 87.5, NOW)
-        battery.store_usable_kwh(self.cursor, 1, 87.5, NOW + timedelta(hours=1))
-        self.assertEqual(self.rows(), [(1, 87.5, NOW)])
+        self.store(87.5)
+        self.store(87.5, NOW + timedelta(hours=1))
+        self.assertEqual(self.rows(), [(1, 87.5, "setting", NOW)])
 
-    def test_no_value_deletes_the_row_of_the_car(self):
-        battery.store_usable_kwh(self.cursor, 1, 87.5, NOW)
-        battery.store_usable_kwh(self.cursor, 1, None, NOW)
+    def test_no_value_and_no_measured_drives_delete_the_row_of_the_car(self):
+        self.store(87.5)
+        self.assertIsNone(self.store(None))
         self.assertEqual(self.rows(), [])
 
     def test_the_rows_of_other_cars_are_deleted_with_a_value_and_without_one(self):
+        self.measured_drives(10)
         for value in (87.5, None):
             with self.subTest(value=value):
-                self.db.execute("INSERT OR REPLACE INTO xpengmate_battery VALUES (?, ?, ?)", self.other_car_row)
-                battery.store_usable_kwh(self.cursor, 1, value, NOW)
+                self.db.execute("INSERT OR REPLACE INTO xpengmate_battery VALUES (?, ?, ?, ?)", self.other_car_row)
+                self.store(value)
                 self.assertNotIn(self.other_car_row, self.rows())
+
+    def test_without_a_setting_ten_measured_drives_give_the_capacity_now_of_the_car(self):
+        self.measured_drives(10)
+        self.measured_drives(50, car_id=2, capacity_kwh=70.0)
+        self.assertEqual(self.store(None), 85.0)
+        self.assertEqual(self.rows(), [(1, 85.0, "measured", NOW)])
+
+    def test_without_a_setting_nine_measured_drives_give_no_row(self):
+        self.measured_drives(9)
+        self.assertIsNone(self.store(None))
+        self.assertEqual(self.rows(), [])
+
+    def test_a_cleared_setting_becomes_the_measured_capacity(self):
+        self.measured_drives(10)
+        self.store(87.5)
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(self.store(None, later), 85.0)
+        self.assertEqual(self.rows(), [(1, 85.0, "measured", later)])
+
+    def test_a_setting_equal_to_the_measured_capacity_rewrites_the_source(self):
+        self.measured_drives(10)
+        self.store(None)
+        later = NOW + timedelta(hours=1)
+        self.store(85.0, later)
+        self.assertEqual(self.rows(), [(1, 85.0, "setting", later)])
 
 
 class DeriveEfficiencyTest(unittest.TestCase):

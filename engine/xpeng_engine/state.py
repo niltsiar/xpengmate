@@ -36,11 +36,9 @@ class EngineState:
     def __init__(
         self,
         vin: str,
-        usable_battery_kwh: float = 87.5,
         name: str | None = None,
     ) -> None:
         self.vin = vin
-        self.usable_battery_kwh = float(usable_battery_kwh or 87.5)
         self.nick_name = name
         self.series_name: str | None = None
         self.vehicle_type_name: str | None = None
