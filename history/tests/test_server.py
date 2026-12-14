@@ -684,8 +684,8 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.service = server.HistoryService()
 
-    def split(self, usable):
-        self.service._config = {"vin": "TESTVIN0000000001", "usable_battery_kwh": usable}
+    def split(self, usable, vin="TESTVIN0000000001"):
+        self.service._config = {"vin": vin, "usable_battery_kwh": usable}
         self.service._split_charge_energy(_SqliteConnection(self.db))
 
     def battery_rows(self):
@@ -775,14 +775,20 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                 self.assertEqual(self.efficiency(), 0.5)
 
 
-    def test_a_setting_more_than_5_percent_from_the_measured_capacity_is_reported_once_per_value(self):
+    def test_a_setting_more_than_5_percent_from_the_measured_capacity_is_reported_once_per_car_and_value(self):
         self.measured_drives(9)
         with self.assertNoLogs("xpengmate.history.server", "WARNING"):
             self.split("80")
         self.db.execute("UPDATE xpengmate_capacity_now SET drives = 10")
+        self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (2, 85.0, 10)")
+        self.db.execute(
+            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
+            " SELECT 2, date, battery_level, rated_battery_range_km FROM positions WHERE car_id = 1"
+        )
         with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
             for setting in ("80", "80", "81", "90", "90", "80"):
                 self.split(setting)
+            self.split("80", vin="TESTVIN0000000002")
         self.assertEqual(
             logs.output,
             [
@@ -791,7 +797,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                 " when it is the capacity of the pack when new; a stored 87.5 kWh can come from an old"
                 " default. To use the measured capacity, clear the usable battery field of the history"
                 " card and remove XPENG_USABLE_BATTERY_KWH from .env"
-                for setting in ("80.0", "90.0", "80.0")
+                for setting in ("80.0", "90.0", "80.0", "80.0")
             ],
         )
 

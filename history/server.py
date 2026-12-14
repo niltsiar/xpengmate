@@ -271,7 +271,7 @@ class HistoryService:
         self._usable_unset_logged = False
         self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
-        self._drifted_setting_logged: float | None = None
+        self._drifted_setting_logged: tuple[int, float] | None = None
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -395,11 +395,11 @@ class HistoryService:
             return setting_kwh
 
     def _report_drifted_setting(self, cursor: Any, car_id: int, setting_kwh: float | None) -> None:
-        """Warn once per setting value that is more than ``SETTING_DRIFT`` from the measured capacity."""
+        """Warn once per car and setting value that is more than ``SETTING_DRIFT`` from the measured capacity."""
         measured_kwh = battery.measured_kwh(cursor, car_id) if setting_kwh is not None else None
         if measured_kwh is None or abs(measured_kwh - setting_kwh) <= battery.SETTING_DRIFT * setting_kwh:
             self._drifted_setting_logged = None
-        elif self._drifted_setting_logged != setting_kwh:
+        elif self._drifted_setting_logged != (car_id, setting_kwh):
             _LOGGER.warning(
                 "the usable capacity setting of %.1f kWh differs by more than %d%% from the capacity"
                 " measured from the exports, %.1f kWh. Keep the setting when it is the capacity of the"
@@ -410,7 +410,7 @@ class HistoryService:
                 round(battery.SETTING_DRIFT * 100),
                 measured_kwh,
             )
-            self._drifted_setting_logged = setting_kwh
+            self._drifted_setting_logged = (car_id, setting_kwh)
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:
