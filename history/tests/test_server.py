@@ -271,7 +271,7 @@ class PendingExportZipsTest(_ServerCase):
         for name, *rest in recorded:
             sha = hashlib.sha256(self.CONTENTS[name]).hexdigest()
             db.execute(f"INSERT INTO xpengmate_export_imports VALUES (?, ?{marks})", (name, sha, *rest))
-        os.makedirs(server.EXPORT_UPLOAD_DIR)
+        os.makedirs(server.EXPORT_UPLOAD_DIR, exist_ok=True)
         for name, content in self.CONTENTS.items():
             Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(content)
         for patcher in (
@@ -286,6 +286,14 @@ class PendingExportZipsTest(_ServerCase):
         current = server.export_enrich.ENERGY_RULES
         pending = self.seed(", energy_rules INTEGER", [("old.zip", current - 1), ("current.zip", current)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
+
+    def test_an_unreadable_zip_is_left_out_with_a_warning_and_the_others_stay_pending(self):
+        os.makedirs(os.path.join(server.EXPORT_UPLOAD_DIR, "broken.zip"))
+        with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
+            pending = self.seed(", energy_rules INTEGER", [("current.zip", server.export_enrich.ENERGY_RULES)])
+        self.assertEqual(pending, ["new.zip", "old.zip"])
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("broken.zip", logs.output[0])
 
     def test_every_recorded_zip_is_pending_when_the_table_has_no_energy_rules_column(self):
         self.assertEqual(

@@ -648,7 +648,8 @@ class HistoryService:
         """Export zips in the upload directory that were never imported or not under the current energy rules.
 
         A zip counts as imported when its name or its content is recorded, as the importer
-        skips a zip by its sha256; only a zip with an unrecorded name is hashed.
+        skips a zip by its sha256; only a zip with an unrecorded name is hashed. An unreadable
+        zip is left out with a warning: one zip the importer cannot read fails the whole import.
         """
         if not DATABASE_URL or not os.path.isdir(EXPORT_UPLOAD_DIR):
             return []
@@ -666,9 +667,15 @@ class HistoryService:
         pending = []
         for name in sorted(os.listdir(EXPORT_UPLOAD_DIR)):
             path = os.path.join(EXPORT_UPLOAD_DIR, name)
-            if not name.lower().endswith(".zip") or name in names or export_import.file_sha256(path) in shas:
+            if not name.lower().endswith(".zip") or name in names:
                 continue
-            pending.append(path)
+            try:
+                sha = export_import.file_sha256(path)
+            except OSError as exc:
+                _LOGGER.warning("export zip %s is not imported, it cannot be read: %s", name, exc)
+                continue
+            if sha not in shas:
+                pending.append(path)
         return pending
 
     async def _run_temperature_backfill(
