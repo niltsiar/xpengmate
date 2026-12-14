@@ -773,6 +773,26 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                 self.assertEqual(self.efficiency(), 0.5)
 
 
+    def test_a_setting_more_than_5_percent_from_the_measured_capacity_is_reported_once_per_value(self):
+        self.measured_drives(9)
+        with self.assertNoLogs("xpengmate.history.server", "WARNING"):
+            self.split("80")
+        self.db.execute("UPDATE xpengmate_capacity_now SET drives = 10")
+        with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
+            for setting in ("80", "80", "81", "90", "90", "80"):
+                self.split(setting)
+        self.assertEqual(
+            logs.output,
+            [
+                f"WARNING:xpengmate.history.server:the usable capacity setting of {setting} kWh differs by"
+                f" more than 5% from the capacity measured from the exports, 85.0 kWh. Keep the setting"
+                " when it is the capacity of the pack when new; a stored 87.5 kWh can come from an old"
+                " default. To use the measured capacity, clear the usable battery field of the history"
+                " card and remove XPENG_USABLE_BATTERY_KWH from .env"
+                for setting in ("80.0", "90.0", "80.0")
+            ],
+        )
+
     def test_each_one_line_warning_shows_again_when_its_condition_returns(self):
         for condition, clear, warning in (
             (

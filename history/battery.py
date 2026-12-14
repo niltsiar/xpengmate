@@ -26,6 +26,8 @@ MAX_SAMPLES = 5000
 PLAUSIBLE_FULL_RANGE_KM = (100, 1200)
 #: The measured capacity needs at least this many drives with a ``capacity_kwh``.
 MIN_MEASURED_DRIVES = 10
+#: A setting further than this share of it from the measured capacity is reported.
+SETTING_DRIFT = 0.05
 
 
 def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
@@ -34,21 +36,27 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
     return row[0] if row else None
 
 
+def measured_kwh(cursor: Any, car_id: int) -> float | None:
+    """Battery Health's Usable (now) of the car from ``xpengmate_capacity_now``.
+
+    None until the view counts ``MIN_MEASURED_DRIVES`` drives.
+    """
+    cursor.execute("SELECT capacity_kwh, drives FROM xpengmate_capacity_now WHERE car_id = %s", (car_id,))
+    row = cursor.fetchone()
+    return float(row[0]) if row and row[1] >= MIN_MEASURED_DRIVES else None
+
+
 def store_usable_kwh(cursor: Any, car_id: int, setting_kwh: float | None, now: datetime) -> float | None:
     """Keep ``xpengmate_battery`` to one row, the capacity of the car; return that capacity.
 
-    The row holds the setting, else the measured capacity: Battery Health's Usable (now)
-    from the view ``xpengmate_capacity_now``, once it counts ``MIN_MEASURED_DRIVES`` drives.
-    With neither, the car has no row and None is returned. Rows of other cars are deleted.
+    The row holds the setting, else the measured capacity (``measured_kwh``). With neither,
+    the car has no row and None is returned. Rows of other cars are deleted.
     The car's row is written only when its value or source changes.
     """
     cursor.execute("DELETE FROM xpengmate_battery WHERE car_id <> %s", (car_id,))
     usable_kwh, source = setting_kwh, "setting"
     if usable_kwh is None:
-        cursor.execute("SELECT capacity_kwh, drives FROM xpengmate_capacity_now WHERE car_id = %s", (car_id,))
-        row = cursor.fetchone()
-        usable_kwh = float(row[0]) if row and row[1] >= MIN_MEASURED_DRIVES else None
-        source = "measured"
+        usable_kwh, source = measured_kwh(cursor, car_id), "measured"
     if usable_kwh is None:
         cursor.execute("DELETE FROM xpengmate_battery WHERE car_id = %s", (car_id,))
         return None

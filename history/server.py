@@ -271,6 +271,7 @@ class HistoryService:
         self._usable_unset_logged = False
         self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
+        self._drifted_setting_logged: float | None = None
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -377,6 +378,7 @@ class HistoryService:
                     return setting_kwh
                 usable_kwh = battery.store_usable_kwh(cursor, car_id, setting_kwh, now)
                 self._battery_table_missing_logged = False
+                self._report_drifted_setting(cursor, car_id, setting_kwh)
                 if usable_kwh is not None:
                     if battery.derive_efficiency(cursor, car_id) is not None:
                         self._no_range_samples_logged = False
@@ -389,6 +391,24 @@ class HistoryService:
                 _LOGGER.warning("xpengmate_battery is not migrated yet: waiting for the TeslaMate migration")
                 self._battery_table_missing_logged = True
             return setting_kwh
+
+    def _report_drifted_setting(self, cursor: Any, car_id: int, setting_kwh: float | None) -> None:
+        """Warn once per setting value that is more than ``SETTING_DRIFT`` from the measured capacity."""
+        measured_kwh = battery.measured_kwh(cursor, car_id) if setting_kwh is not None else None
+        if measured_kwh is None or abs(measured_kwh - setting_kwh) <= battery.SETTING_DRIFT * setting_kwh:
+            self._drifted_setting_logged = None
+        elif self._drifted_setting_logged != setting_kwh:
+            _LOGGER.warning(
+                "the usable capacity setting of %.1f kWh differs by more than %d%% from the capacity"
+                " measured from the exports, %.1f kWh. Keep the setting when it is the capacity of the"
+                " pack when new; a stored 87.5 kWh can come from an old default. To use the measured"
+                " capacity, clear the usable battery field of the history card and remove"
+                " XPENG_USABLE_BATTERY_KWH from .env",
+                setting_kwh,
+                round(battery.SETTING_DRIFT * 100),
+                measured_kwh,
+            )
+            self._drifted_setting_logged = setting_kwh
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
         while True:
