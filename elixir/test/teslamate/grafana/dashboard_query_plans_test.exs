@@ -264,6 +264,17 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
       assert_gross_consumption(car, 0.5 + 3.0 + 3 * 0.8, 21)
     end
+
+    test "counts no energy for a charge that ends at its start date", %{car: car} do
+      Repo.query!("UPDATE charging_processes SET start_date = end_date")
+
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      assert_gross_consumption(car, 4.0, 20)
+    end
   end
 
   defp car_fixture(efficiency \\ 0.15) do
