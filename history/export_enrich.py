@@ -14,7 +14,7 @@ The same samples carry pack voltage and current. A drive position takes their
 product as its power, and each drive the export covers gets the energy the pack
 delivered and the energy regeneration returned, summed second by second, its
 first and last SoC, and its coverage: the share of its duration that was summed.
-A drive with a coverage below ``COVERAGE_FLOOR`` gets no energy row.
+A drive with no summed second or a coverage below ``COVERAGE_FLOOR`` gets no energy row.
 """
 
 from __future__ import annotations
@@ -272,8 +272,8 @@ def _utc(epoch: int) -> datetime:
 def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: int) -> set[int]:
     """Energy and power extremes of each drive the export covers; returns the ids of those drives.
 
-    A drive the export covers for less than ``COVERAGE_FLOOR`` of its duration gets nothing:
-    a partial sum and partial power extremes would pass for the whole drive.
+    A drive the export covers for no second or for less than ``COVERAGE_FLOOR`` of its duration
+    gets nothing: a partial sum and partial power extremes would pass for the whole drive.
     """
     with store.conn.cursor() as cur:
         cur.execute(
@@ -287,9 +287,10 @@ def store_drive_energy(store: Any, zip_path: str, timer_start: int, timer_end: i
         ]
     found = drive_energy(windows, iter_samples(zip_path))
     energies = {
-        drive_id: (found[drive_id], found[drive_id].seconds / (end - start) if end > start else None)
+        drive_id: (found[drive_id], found[drive_id].seconds / (end - start))
         for drive_id, start, end in windows
-        if drive_id in found and found[drive_id].seconds >= COVERAGE_FLOOR * (end - start)
+        if drive_id in found and found[drive_id].seconds > 0
+        and found[drive_id].seconds >= COVERAGE_FLOOR * (end - start)
     }
     skipped = sorted({drive_id for drive_id, _start, _end in windows} - set(energies))
     if skipped:

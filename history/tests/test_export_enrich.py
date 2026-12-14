@@ -207,6 +207,16 @@ class StoreDriveEnergyTest(unittest.TestCase):
         )
         self.assertEqual(self.db.execute("SELECT power_max FROM drives WHERE id = 4").fetchone(), (36,))
 
+    def test_a_drive_with_no_duration_and_only_a_level_gets_no_energy_and_the_other_drives_keep_theirs(self):
+        self.db.execute("INSERT INTO drives VALUES (5, 1, ?, ?, 0, 0)", (utc(1008), utc(1008)))
+        rows = [(t, 100.0, 80, 300.0, 1023 if t == 1008 else 400, 90) for t in range(1000, 1010)]
+        with tempfile.TemporaryDirectory() as directory:
+            stored = export_enrich.store_drive_energy(self.store, export_zip(directory, "export.zip", rows), 1000, 1009)
+
+        self.assertEqual(stored, {1})
+        self.assertEqual([row[0] for row in self.db.execute("SELECT drive_id FROM xpengmate_drive_energy")], [1])
+        self.assertEqual(self.db.execute("SELECT power_max FROM drives WHERE id = 5").fetchone(), (0,))
+
     def store_drive_4(self, rows):
         self.db.execute("INSERT INTO drives VALUES (4, 1, ?, ?, 0, 0)", (utc(2000), utc(2120)))
         with tempfile.TemporaryDirectory() as directory:
