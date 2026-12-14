@@ -202,7 +202,7 @@ class ClearCapacityTest(_ServerCase):
         self.assertEqual(server.split_charge_energy.parse_usable_kwh(self.stored()["usable_battery_kwh"]), 80.5)
 
     async def test_an_invalid_or_non_positive_capacity_is_refused_and_nothing_is_stored(self):
-        for value in ("abc", "0", "-3", 0):
+        for value in ("abc", "0", "-3", 0, True, False):
             with self.subTest(value=value):
                 response = await self.client.put(
                     "/config", json={"usable_battery_kwh": value, "car_name": "G6"}

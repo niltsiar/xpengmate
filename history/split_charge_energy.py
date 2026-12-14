@@ -52,8 +52,10 @@ SCHEMA = (
 def parse_usable_kwh(value: Any) -> float | None:
     """The configured usable capacity, or None when it is unset or not a positive number.
 
-    A comma is read as the decimal separator.
+    A comma is read as the decimal separator. A JSON boolean is not a number.
     """
+    if isinstance(value, bool):
+        return None
     if isinstance(value, str):
         value = value.strip().replace(",", ".")
     try:
