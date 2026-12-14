@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import sqlite3
@@ -258,16 +259,21 @@ class PartialUploadTest(_ServerCase):
 
 
 class PendingExportZipsTest(_ServerCase):
+    # copy.zip is current.zip uploaded again under another name.
+    CONTENTS = {name: b"PK\x03\x04" + name.encode() for name in ("old.zip", "current.zip", "new.zip")}
+    CONTENTS["copy.zip"] = CONTENTS["current.zip"]
+
     def seed(self, columns, recorded):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
-        db.execute(f"CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY{columns})")
+        db.execute(f"CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY, sha256 TEXT{columns})")
         marks = ", ?" if columns else ""
-        for row in recorded:
-            db.execute(f"INSERT INTO xpengmate_export_imports VALUES (?{marks})", row)
+        for name, *rest in recorded:
+            sha = hashlib.sha256(self.CONTENTS[name]).hexdigest()
+            db.execute(f"INSERT INTO xpengmate_export_imports VALUES (?, ?{marks})", (name, sha, *rest))
         os.makedirs(server.EXPORT_UPLOAD_DIR)
-        for name in ("old.zip", "current.zip", "new.zip"):
-            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(b"PK\x03\x04")
+        for name, content in self.CONTENTS.items():
+            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(content)
         for patcher in (
             mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
             mock.patch.object(server.psycopg, "connect", return_value=_SqliteConnection(db)),
@@ -276,13 +282,15 @@ class PendingExportZipsTest(_ServerCase):
             self.addCleanup(patcher.stop)
         return [os.path.basename(path) for path in self.service._pending_export_zips()]
 
-    def test_a_zip_is_pending_when_unrecorded_or_recorded_under_older_energy_rules(self):
+    def test_a_zip_is_pending_when_its_content_is_unrecorded_or_recorded_under_older_energy_rules(self):
         current = server.export_enrich.ENERGY_RULES
         pending = self.seed(", energy_rules INTEGER", [("old.zip", current - 1), ("current.zip", current)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
 
     def test_every_recorded_zip_is_pending_when_the_table_has_no_energy_rules_column(self):
-        self.assertEqual(self.seed("", [("old.zip",), ("current.zip",)]), ["current.zip", "new.zip", "old.zip"])
+        self.assertEqual(
+            self.seed("", [("old.zip",), ("current.zip",)]), ["copy.zip", "current.zip", "new.zip", "old.zip"]
+        )
 
 
 class UploadTokenTest(_ServerCase):
@@ -624,11 +632,13 @@ class UploadReimportsOlderExportsTest(_ServerCase):
         await super().asyncSetUp()
         db = sqlite3.connect(":memory:", check_same_thread=False)
         self.addCleanup(db.close)
-        db.execute("CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY, energy_rules INTEGER)")
+        db.execute(
+            "CREATE TABLE xpengmate_export_imports (filename TEXT PRIMARY KEY, sha256 TEXT, energy_rules INTEGER)"
+        )
         current = server.export_enrich.ENERGY_RULES
         db.executemany(
-            "INSERT INTO xpengmate_export_imports VALUES (?, ?)",
-            [("old.zip", current - 1), ("current.zip", current)],
+            "INSERT INTO xpengmate_export_imports VALUES (?, ?, ?)",
+            [("old.zip", "old-sha", current - 1), ("current.zip", "current-sha", current)],
         )
         os.makedirs(server.EXPORT_UPLOAD_DIR)
         for name in ("old.zip", "current.zip"):
