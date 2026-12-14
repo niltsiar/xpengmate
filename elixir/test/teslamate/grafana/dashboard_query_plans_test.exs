@@ -236,8 +236,8 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
          %{car: car} do
       positions_drive_fixture(car, 4.0, [
         {~U[2026-01-15 12:00:00Z], 70, 1000},
-        {~U[2026-01-15 12:05:00Z], 68, 1005},
-        {~U[2026-01-15 12:07:00Z], 68, 1006},
+        {~U[2026-01-15 12:05:00Z], 69, 1005},
+        {~U[2026-01-15 12:07:00Z], 67, 1006},
         {~U[2026-01-15 12:30:00Z], 66, 1020}
       ])
 
@@ -263,6 +263,25 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       ])
 
       assert_gross_consumption(car, 0.5 + 3.0 + 3 * 0.8, 21)
+    end
+
+    test "counts an open drive on positions by the SoC drop and the distance of its positions",
+         %{car: car} do
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      {:ok, open} = Log.start_drive(car, ~U[2026-01-15 14:00:00Z])
+
+      for position <- [
+            {~U[2026-01-15 14:00:00Z], 64, 1020},
+            {~U[2026-01-15 14:15:00Z], 62, 1030},
+            {~U[2026-01-15 14:30:00Z], 60, 1040}
+          ],
+          do: position_fixture(open, position)
+
+      assert_gross_consumption(car, 4.0 + 6 * 0.8, 40, [:positions])
     end
 
     test "counts no energy for a charge that ends at its start date", %{car: car} do
@@ -371,11 +390,12 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
   # The shared query runs on drive and charge events for a month, and on
   # positions for a day (Trip, Charging Stats) or with high precision
   # (Statistics). The charge of the setup costs 1 per kWh.
-  defp assert_gross_consumption(car, kwh, km) do
+  defp assert_gross_consumption(car, kwh, km, paths \\ [:events, :positions]) do
     day = {~U[2026-01-15 00:00:00Z], ~U[2026-01-16 00:00:00Z]}
 
     actual =
       for {label, time_range} <- [events: {@time_from, @time_to}, positions: day],
+          label in paths,
           {file, panel} <- [{"trip.json", 32}, {"charging-stats.json", 26}],
           into: %{} do
         value =
@@ -388,7 +408,9 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       end
 
     actual =
-      for {label, high_precision} <- [events: "0", positions: "1"], into: actual do
+      for {label, high_precision} <- [events: "0", positions: "1"],
+          label in paths,
+          into: actual do
         [[_from, _to, _display, _date, consumption, false]] =
           run_panel_target(car, "statistics.json", 2,
             ref_id: "D",
@@ -407,7 +429,7 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       {"statistics.json", :positions} => Float.round(kwh * 1000 / km, 9)
     }
 
-    assert actual == expected
+    assert actual == Map.filter(expected, fn {{_file, label}, _value} -> label in paths end)
   end
 
   defp capacity_by_mileage(car) do
