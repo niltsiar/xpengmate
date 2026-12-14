@@ -340,7 +340,9 @@ class HistoryService:
             return
         with self._capacity_lock:
             try:
-                with psycopg.connect(DATABASE_URL, autocommit=True) as connection:
+                # PUT /config waits for this, so a database that never answers must not hold it past
+                # the 25 s receive timeout of the TeslaMate client.
+                with psycopg.connect(DATABASE_URL, autocommit=True, connect_timeout=5) as connection:
                     self._split_charge_energy(connection)
             except Exception:  # noqa: BLE001 - the database may not be up yet
                 _LOGGER.warning("capacity upkeep or charge energy split failed", exc_info=True)

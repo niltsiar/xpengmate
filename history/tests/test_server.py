@@ -3,8 +3,10 @@ import contextlib
 import hashlib
 import json
 import os
+import socket
 import sqlite3
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -820,6 +822,25 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
                             self.db.execute(statement)
                         self.split(None)
                 self.assertEqual(sum(warning in line for line in logs.output), 2, logs.output)
+
+
+class CapacityUpkeepTimeoutTest(unittest.TestCase):
+    def test_a_database_that_never_answers_fails_the_upkeep_within_the_connect_timeout(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        service = server.HistoryService()
+        url = f"postgresql://test@127.0.0.1:{listener.getsockname()[1]}/test"
+        with (
+            mock.patch.object(server, "DATABASE_URL", url),
+            self.assertLogs("xpengmate.history.server", "WARNING") as logs,
+        ):
+            upkeep = threading.Thread(target=service._keep_capacity, daemon=True)
+            upkeep.start()
+            upkeep.join(15)
+            self.assertFalse(upkeep.is_alive())
+        self.assertIn("capacity upkeep or charge energy split failed", logs.output[0])
 
 
 class CapacityUpkeepTest(_ServerCase):
