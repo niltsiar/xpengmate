@@ -85,11 +85,14 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     car = car_fixture()
     charge_fixture(car, {20, 70}, 45.0)
 
-    assert_in_delta run_aux(car)["CurrentCapacity"], 90.0, 1.0e-9
+    aux = run_aux(car)
+
+    assert_in_delta aux["CurrentCapacity"], 90.0, 1.0e-9
+    assert_in_delta aux["UsableNew"], 90.0, 1.0e-9
 
     Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 87.5)", [car.id])
 
-    assert run_aux(car)["CurrentCapacity"] == nil
+    assert %{"CurrentCapacity" => nil, "UsableNew" => 87.5} = run_aux(car)
   end
 
   test "the capacity by mileage falls back to the charges only without measured drives and a battery row" do
