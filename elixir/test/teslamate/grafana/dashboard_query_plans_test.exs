@@ -7,7 +7,7 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
   use TeslaMate.DataCase, async: true
 
-  alias TeslaMate.Log
+  alias TeslaMate.{Locations, Log}
 
   @dashboard_directory Path.expand("../../../../grafana/dashboards", __DIR__)
 
@@ -124,6 +124,50 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert Decimal.equal?(speed_regen, 30)
   end
 
+  test "the timeline parking energy needs no efficiency factor when the car did not move" do
+    car = car_fixture(nil)
+    Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 80)", [car.id])
+
+    positions_drive_fixture(car, 4.0, [
+      {~U[2026-01-15 12:00:00Z], 70, 1000},
+      {~U[2026-01-15 12:30:00Z], 66, 1020}
+    ])
+
+    positions_drive_fixture(car, 3.0, [
+      {~U[2026-01-15 14:00:00Z], 63, 1020},
+      {~U[2026-01-15 14:30:00Z], 60, 1040}
+    ])
+
+    positions_drive_fixture(car, 2.0, [
+      {~U[2026-01-15 16:00:00Z], 58, 1040.3},
+      {~U[2026-01-15 16:30:00Z], 55, 1050}
+    ])
+
+    {:ok, address} =
+      Locations.create_address(%{
+        display_name: "Home",
+        osm_id: 1,
+        osm_type: "way",
+        latitude: 0.0,
+        longitude: 0.0,
+        raw: %{}
+      })
+
+    Repo.query!("UPDATE drives SET start_address_id = $1, end_address_id = $1", [address.id])
+
+    [parking] =
+      for %{"name" => "action_filter", "query" => actions} <-
+            template_variables(dashboard("timeline.json")),
+          action <- String.split(actions, ","),
+          action =~ "Parking",
+          do: action
+
+    rows = run_panel_target(car, "timeline.json", 2, variables: %{"action_filter" => parking})
+
+    assert [nil, nil, kwh] = Enum.map(rows, &Enum.at(&1, 13))
+    assert_in_delta kwh, (63 - 66) * 0.8, 1.0e-9
+  end
+
   describe "the gross consumption of the shared query" do
     setup do
       car = car_fixture()
@@ -200,8 +244,10 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     end
   end
 
-  defp car_fixture do
-    {:ok, car} = Log.create_car(%{efficiency: 0.15, eid: 1, vid: 1, model: "G6", vin: "vin1"})
+  defp car_fixture(efficiency \\ 0.15) do
+    {:ok, car} =
+      Log.create_car(%{efficiency: efficiency, eid: 1, vid: 1, model: "G6", vin: "vin1"})
+
     car
   end
 
@@ -406,10 +452,13 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
           },
           do: {variable["name"], value}
 
+    overrides = Keyword.get(opts, :variables, %{})
+
     variables =
-      for {name, value} <- Keyword.get(opts, :variables, %{}),
+      for %{"name" => name} = variable <- template_variables(dashboard),
+          value = overrides[name],
           into: variables,
-          do: {name, {value, value, false}}
+          do: {name, {value, value, quoted?(variable)}}
 
     interpolated =
       Regex.replace(@variable, sql, fn token, braced, format, plain ->
