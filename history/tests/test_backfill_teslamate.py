@@ -145,7 +145,7 @@ class BackfillRunTest(unittest.TestCase):
                 1, 1, '2026-03-09 11:00:00', 50, 50, 26.25, 11, 1, 0, 240.0, 240.0);
             """
         )
-        self.db.execute("INSERT INTO cars VALUES (1, 'TESTVIN', ?, '2026-03-01 00:00:00')", (self.FACTOR,))
+        self.db.execute("INSERT INTO cars VALUES (1, 'TESTVIN', 0.5, '2026-03-01 00:00:00')")
         for minute, range_km in enumerate(self.RANGES):
             self.db.execute(
                 "INSERT INTO positions (car_id, date, battery_level, usable_battery_level,"
@@ -169,7 +169,7 @@ class BackfillRunTest(unittest.TestCase):
     def efficiency(self):
         return self.db.execute("SELECT efficiency FROM cars").fetchone()[0]
 
-    def test_ranges_above_the_median_full_range_and_the_factor_survive_two_runs(self):
+    def test_ranges_above_the_median_full_range_survive_two_runs_and_the_factor_is_derived(self):
         expected = [(range_km, range_km) for range_km in (*self.RANGES, 240.0)]
         for run in (1, 2):
             with self.subTest(run=run):
@@ -179,7 +179,6 @@ class BackfillRunTest(unittest.TestCase):
 
     def test_before_the_migration_creates_the_battery_table_the_run_leaves_the_factor_and_finishes(self):
         self.db.execute("DROP TABLE xpengmate_battery")
-        self.db.execute("UPDATE cars SET efficiency = 0.5")
         # The geofence link is the last step of the run.
         self.db.execute("INSERT INTO geofences VALUES (1, 10.0, 20.0, 100, NULL, NULL, NULL)")
         self.db.execute("INSERT INTO positions (id, car_id, latitude, longitude) VALUES (100, 1, 10.0, 20.0)")
@@ -193,7 +192,6 @@ class BackfillRunTest(unittest.TestCase):
 
     def test_without_a_battery_row_the_run_leaves_the_factor(self):
         self.db.execute("DELETE FROM xpengmate_battery")
-        self.db.execute("UPDATE cars SET efficiency = 0.5")
         self.run_backfill()
         self.assertEqual(self.efficiency(), 0.5)
 
