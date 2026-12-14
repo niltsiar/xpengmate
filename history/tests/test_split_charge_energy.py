@@ -157,7 +157,12 @@ class SplitChargeEnergyTest(unittest.TestCase):
         self.process(4, 26.6, 24.0, 40, 50)
         self.db.executemany(
             "INSERT INTO xpengmate_import (kind, source_key, target_id) VALUES (?, ?, ?)",
-            [("export-charge", "a", 1), ("charging_process", "b", 2), ("export-charge", "c", 3), ("export-drive", "d", 4)],
+            [
+                ("export-charge", "a", 1),
+                ("charging_process", "b", 2),
+                ("export-charge", "c", 3),
+                ("export-drive", "d", 4),
+            ],
         )
         self.run_job()
         self.run_job(NOW + timedelta(hours=1), usable_kwh=80.0)
