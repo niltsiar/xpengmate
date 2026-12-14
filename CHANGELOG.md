@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.5.15] - 2026-12-07
+## [Unreleased]
 
 Consumption, Vampire Drain and Battery Health no longer depend on the car's range estimate.
 XPENG cars show Dynamic range by default. It adapts to your recent consumption and is not linear in the battery energy, so range drop x efficiency misread the energy of a drive.
@@ -8,8 +8,11 @@ Each drive now gets its energy from the first source that exists: measured pack 
 
 ### Before you upgrade
 
+Check where the usable capacity comes from:
+
 - If nothing is stored in the history card and `.env` has no `XPENG_USABLE_BATTERY_KWH`, the compose default of 87.5 kWh applied, and that default is gone. Set `XPENG_USABLE_BATTERY_KWH` or the usable battery field of the history card before you upgrade. Otherwise, until 10 drives with a measured capacity exist, the charge energy split stops and drives without an export get their energy from the range source. The history service logs a warning while no capacity applies
-- A `.env` copied from the `.env.example` of 4.5.14 holds `XPENG_USABLE_BATTERY_KWH=87.5`. Keep that line only when 87.5 kWh is the usable capacity of your pack when new. Otherwise set your own value, or remove the line to use the measured capacity
+- A `.env` copied from the `.env.example` of 4.5.15 holds `XPENG_USABLE_BATTERY_KWH=87.5`. Keep that line only when 87.5 kWh is the usable capacity of your pack when new. Otherwise set your own value, or remove the line to use the measured capacity
+- The history card of 4.5.15 filled in 87.5 kWh when no capacity was stored, so a save of the card stored 87.5 kWh unless you changed the field. Keep that value only when 87.5 kWh is the usable capacity of your pack when new. Otherwise enter your own value, or clear the field to use `XPENG_USABLE_BATTERY_KWH` or the measured capacity. The history service logs a warning when a setting differs by more than 5% from the measured capacity of 10 or more drives
 
 ### Improvements and bug fixes
 
@@ -22,6 +25,7 @@ Each drive now gets its energy from the first source that exists: measured pack 
 - fix(history): the backfill no longer caps the observed ranges of positions and charge samples at the range that the efficiency factor gives
 - fix(engine): remove the usable battery capacity setting from the engine card and the engine; set the usable capacity in the history card or with `XPENG_USABLE_BATTERY_KWH` of the history service, because a value that was set only in the engine card was never used
 - fix(history): no default usable capacity: the VIN does not tell the pack, and one model ships with packs of different sizes, so the history service, the compose file, `.env.example` and the history card no longer fall back to 87.5 kWh; set the usable capacity of the pack when new, from its specification. A stored 87.5 came from the old default: check it against Usable (now) in Battery Health
+- feat(history): log a warning, once for each setting value, when the usable capacity setting differs by more than 5% from the measured capacity of 10 or more drives
 - feat(history): without a usable capacity setting, the history service uses the capacity measured from the exports (Usable (now) of Battery Health) once 10 drives with a measured capacity exist, for the SoC source, the charge energy split and the efficiency factor; `xpengmate_battery` gets a `source` column, `setting` or `measured`
 - feat(history): a blank usable capacity in the history card clears the stored value, and `XPENG_USABLE_BATTERY_KWH` then applies when it is set. The charges already split get their energy added again from the new capacity when it differs by more than 1% from the capacity they were split with, and a charge split before this release is split again once; the inlet energy in `charge_energy_used` stays. `cars.efficiency` keeps the old factor until the history service derives it again from a measured capacity, or, without one, until TeslaMate recalculates it after the next charge
 - fix(history): the backfill gives a charge without a position its ranges from the median full range of the positions, not from the usable capacity

@@ -373,23 +373,17 @@ drop) over the latest 100 of those drives. The history service keeps the
 capacity in the table `xpengmate_battery` with the source `setting` or
 `measured`, and deletes the row when it has neither. Battery Health shows only
 a `setting` row as "Usable (new)". Without the row, the view has no `soc`
-source, the history service does not write the efficiency factor, and a drive
-without an export gets its energy from the `range` source, which Dynamic range
-makes wrong.
+source, the history service does not write the efficiency factor or split the
+charge energy, and a drive without an export gets its energy from the `range`
+source, which Dynamic range makes wrong. The history service logs a warning
+while no capacity applies.
 
-**Upgrade from 4.5.14 or older.** Before you upgrade, check where the usable
-capacity comes from:
-
-* Nothing stored in the history card and no `XPENG_USABLE_BATTERY_KWH` in
-  `.env`: the compose default of 87.5 kWh applied, and that default is gone.
-  Set `XPENG_USABLE_BATTERY_KWH` or the history card before you upgrade.
-  Otherwise, until 10 drives with a measured capacity exist, the charge energy
-  split stops and a drive without an export gets its energy from the `range`
-  source.
-* A `.env` copied from the `.env.example` of 4.5.14 holds
-  `XPENG_USABLE_BATTERY_KWH=87.5`. Keep that line only when 87.5 kWh is the
-  usable capacity of your pack when new. Otherwise set your own value, or
-  remove the line to use the measured capacity.
+A setting beats the measured capacity. When the measured capacity of 10 or more
+drives differs from the setting by more than 5%, the history service logs a
+warning with both values, once for each setting value. Keep the setting when it
+is the usable capacity of your pack when new. A stored 87.5 kWh can come from
+an old default. To use the measured capacity, clear the field of the history
+card and remove `XPENG_USABLE_BATTERY_KWH` from `.env`.
 
 **Efficiency factor.** While the history service has a usable capacity, it
 owns `cars.efficiency`. It is the usable capacity divided by the median full
