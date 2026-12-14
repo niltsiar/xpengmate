@@ -22,7 +22,7 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     {rated_start, rated_end} = Keyword.get(opts, :rated, {nil, nil})
     {ideal_start, ideal_end} = Keyword.get(opts, :ideal, {nil, nil})
 
-    {:ok, drive} = Log.start_drive(car)
+    {:ok, drive} = Log.start_drive(car, ~U[2026-12-06 10:00:00Z])
     start_pos = position_fixture(drive, "2026-12-06 10:00:00Z", soc_start)
     end_pos = position_fixture(drive, "2026-12-06 10:30:00Z", soc_end)
 

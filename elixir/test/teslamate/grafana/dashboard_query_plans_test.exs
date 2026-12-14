@@ -98,12 +98,9 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
   end
 
   defp drive_fixture(car, distance, {used, recovered}) do
-    {:ok, drive} = Log.start_drive(car)
+    {:ok, drive} = Log.start_drive(car, ~U[2026-01-15 10:00:00Z])
 
-    Repo.query!(
-      "UPDATE drives SET start_date = '2026-01-15 10:00:00', distance = $2 WHERE id = $1",
-      [drive.id, distance]
-    )
+    Repo.query!("UPDATE drives SET distance = $2 WHERE id = $1", [drive.id, distance])
 
     Repo.query!(
       """
@@ -117,7 +114,11 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
   defp charge_fixture(car, {start_level, end_level}, energy_added) do
     {:ok, charge} =
-      Log.start_charging_process(car, %{date: ~U[2026-01-15 10:00:00Z], latitude: 0, longitude: 0})
+      Log.start_charging_process(
+        car,
+        %{date: ~U[2026-01-15 10:00:00Z], latitude: 0, longitude: 0},
+        ~U[2026-01-15 10:00:00Z]
+      )
 
     Repo.query!(
       """
