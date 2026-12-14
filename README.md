@@ -225,6 +225,15 @@ pressures and states, and reports how stale the source is. Two credential sets:
   SoC/odometer/range enrichment are applied even when EVConduit already covers
   the drives and charges.
 * `docker-compose run --rm history` still works as a one-shot run.
+* One history service serves one car, the car of its VIN. It deletes the
+  `xpengmate_battery` rows of other cars (see [Energy sources](#energy-sources)).
+* When you remove the history service, its `xpengmate_battery` row stays, and
+  TeslaMate then never recalculates `cars.efficiency` for that car. Delete the
+  row:
+
+  ```bash
+  docker-compose exec database psql -U xpengmate xpengmate -c "DELETE FROM xpengmate_battery;"
+  ```
 
 ## Importing XPENG data exports
 
@@ -300,7 +309,8 @@ Without `XPENGMATE_DATAACT_URL` the section is hidden.
 `history/backfill_teslamate.py` (run inside the history container) completes the
 columns TeslaMate normally derives live: drive/charge rated ranges (from the
 exports, positions or SoC), `charger_phases` so AC/DC is not "everything DC",
-rated range on charge samples (Battery Health ranges), `cars.efficiency`
+the rated range of each charge sample, copied from its ideal range (Battery
+Health takes the maximum range at 100% SoC from them), `cars.efficiency`
 (only when the usable capacity is set; see [Energy sources](#energy-sources)),
 `positions.drive_id`, and start/end/charge addresses via Nominatim (cached, 1
 req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
@@ -343,9 +353,9 @@ consumption of Drives, Trip, Timeline and the drive details reads
 
 **Coverage** is the share of the drive duration that the export covers. A drive
 gets measured energy at a coverage of 90% or more. The energy of the drive time
-outside the covered share is not counted. On real exports that time is less
-than 2 s per drive. The battery capacity of Battery Health uses only measured
-drives with a coverage of 98% or more.
+outside the covered share is not counted. On the exports of one G6 that time
+was less than 2 s per drive. The battery capacity of Battery Health uses only
+measured drives with a coverage of 98% or more.
 
 **Usable capacity.** Set `XPENG_USABLE_BATTERY_KWH` in `.env`, or the *Usable
 battery (kWh)* field of the history card on `/xpengmate`. The default is 87.5
@@ -358,9 +368,11 @@ does not write the efficiency factor.
 
 **Efficiency factor.** While the usable capacity is set, the history service
 owns `cars.efficiency`. It is the usable capacity divided by the median full
-range, which comes from the range and SoC of the latest positions with a SoC of
-15% or more. TeslaMate's own recalculation then skips that car. Without the
-usable capacity, TeslaMate derives the factor from the charges.
+range. The full range of a position is its range x 100 / SoC. The median reads
+the latest 5000 positions with a SoC of 15% or more and a range, and skips a
+full range that is not between 100 and 1200 km. TeslaMate's own recalculation
+then skips that car. Without the usable capacity, TeslaMate derives the factor
+from the charges.
 
 **Installs without the history service**, such as the Nix module, have no
 `xpengmate_battery` row and no measured energy. The `range` source is the only
