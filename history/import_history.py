@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS xpengmate_import (
     kind        text        NOT NULL,
     source_key  text        NOT NULL,
     target_id   bigint,
-    imported_at timestamptz NOT NULL DEFAULT now(),
+    imported_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (kind, source_key)
 )
 """

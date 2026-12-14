@@ -15,6 +15,10 @@ For each completed charging process of the car that this job has not handled:
 * without one: ``charge_energy_added`` takes the battery-level estimate and
   ``charge_energy_used`` (TeslaMate's own V x I integration) stays.
 
+A process imported from an export or from the XPENG history (``xpengmate_import``)
+already holds the battery energy in ``charge_energy_added`` and the inlet energy in
+``charge_energy_used``. It is left out while it has a ``charge_energy_added``.
+
 Each handled process is a row in ``xpengmate_charge_energy_fixes`` with the
 capacity it was split with, so a rerun changes nothing. When the capacity differs
 from that one by more than ``RESPLIT_TOLERANCE``, or that one is unknown, the pass
@@ -35,6 +39,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any
 
+from import_history import TRACKING_TABLE
 from repair_drive_gaps import find_car
 
 _LOGGER = logging.getLogger("xpengmate.history.split_charge_energy")
@@ -90,7 +95,7 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
 
 def start_job(cursor: Any, now: datetime) -> datetime:
     """Create the job tables and row when missing; return the end date from which charges are split."""
-    for statement in SCHEMA:
+    for statement in (*SCHEMA, TRACKING_TABLE):
         cursor.execute(statement)
     # A table from before the column lacks it; its rows count as split with an unknown capacity.
     cursor.execute("SELECT * FROM xpengmate_charge_energy_fixes LIMIT 0")
@@ -140,6 +145,8 @@ def split_charge_energy(
         " WHERE car_id = %s AND end_date IS NOT NULL AND end_date >= %s"
         " AND NOT EXISTS (SELECT 1 FROM xpengmate_charge_energy_fixes f"
         " WHERE f.charging_process_id = p.id)"
+        " AND NOT (charge_energy_added IS NOT NULL AND EXISTS (SELECT 1 FROM xpengmate_import i"
+        " WHERE i.kind IN ('export-charge', 'charging_process') AND i.target_id = p.id))"
         " ORDER BY id",
         (car_id, since),
     )

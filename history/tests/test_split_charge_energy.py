@@ -150,6 +150,22 @@ class SplitChargeEnergyTest(unittest.TestCase):
         self.assertEqual(self.row(2), (7.0, 5.5))
         self.assertEqual(self.row(3), (12.0, 12.0))
 
+    def test_an_imported_charge_with_its_dc_energy_keeps_both_values_through_a_split_and_a_resplit(self):
+        self.process(1, 24.0, 26.6, 40, 50)
+        self.process(2, 24.0, 26.6, 40, 50)
+        self.process(3, None, 5.5, 40, 50)
+        self.process(4, 26.6, 24.0, 40, 50)
+        self.db.executemany(
+            "INSERT INTO xpengmate_import (kind, source_key, target_id) VALUES (?, ?, ?)",
+            [("export-charge", "a", 1), ("charging_process", "b", 2), ("export-charge", "c", 3), ("export-drive", "d", 4)],
+        )
+        self.run_job()
+        self.run_job(NOW + timedelta(hours=1), usable_kwh=80.0)
+        self.assertEqual(self.row(1), (24.0, 26.6))
+        self.assertEqual(self.row(2), (24.0, 26.6))
+        self.assertEqual(self.row(3), (8.0, 5.5))
+        self.assertEqual(self.row(4), (8.0, 26.6))
+
     def test_a_charge_split_before_the_capacity_was_recorded_is_split_again_once(self):
         self.db.executescript(
             """
