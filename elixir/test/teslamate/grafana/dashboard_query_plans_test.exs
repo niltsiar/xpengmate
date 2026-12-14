@@ -92,6 +92,82 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert run_aux(car)["CurrentCapacity"] == nil
   end
 
+  describe "the gross consumption of the shared query" do
+    setup do
+      car = car_fixture()
+      Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 80)", [car.id])
+      charge_fixture(car, {20, 70}, 45.0)
+      %{car: car}
+    end
+
+    test "counts two drives back to back once each", %{car: car} do
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      positions_drive_fixture(car, 3.0, [
+        {~U[2026-01-15 12:30:00Z], 66, 1020},
+        {~U[2026-01-15 13:00:00Z], 62, 1040}
+      ])
+
+      assert_gross_consumption(car, 4.0 + 3.0, 40)
+    end
+
+    test "counts the energy of a drive with one ranged position", %{car: car} do
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      positions_drive_fixture(car, 3.0, [
+        {~U[2026-01-15 14:00:00Z], 64, 1020, nil},
+        {~U[2026-01-15 14:15:00Z], 62, 1030},
+        {~U[2026-01-15 14:30:00Z], 60, 1040, nil}
+      ])
+
+      positions_drive_fixture(car, 2.0, [
+        {~U[2026-01-15 16:00:00Z], 58, 1040},
+        {~U[2026-01-15 16:30:00Z], 56, 1050}
+      ])
+
+      assert_gross_consumption(car, 4.0 + 3.0 + 2.0 + 4 * 0.8, 50)
+    end
+
+    test "counts a drive once when a position without a drive lies between its positions",
+         %{car: car} do
+      positions_drive_fixture(car, 4.0, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:05:00Z], 68, 1005},
+        {~U[2026-01-15 12:07:00Z], 68, 1006},
+        {~U[2026-01-15 12:30:00Z], 66, 1020}
+      ])
+
+      position_fixture(car, {~U[2026-01-15 12:06:00Z], 68, 1005})
+
+      positions_drive_fixture(car, 3.0, [
+        {~U[2026-01-15 14:00:00Z], 64, 1020},
+        {~U[2026-01-15 14:30:00Z], 60, 1040}
+      ])
+
+      assert_gross_consumption(car, 4.0 + 3.0 + 2 * 0.8, 40)
+    end
+
+    test "counts the parked drain after a drive that ends at its start date", %{car: car} do
+      positions_drive_fixture(car, 0.5, [
+        {~U[2026-01-15 12:00:00Z], 70, 1000},
+        {~U[2026-01-15 12:00:00Z], 69, 1001}
+      ])
+
+      positions_drive_fixture(car, 3.0, [
+        {~U[2026-01-15 14:00:00Z], 66, 1001},
+        {~U[2026-01-15 14:30:00Z], 62, 1021}
+      ])
+
+      assert_gross_consumption(car, 0.5 + 3.0 + 3 * 0.8, 21)
+    end
+  end
+
   defp car_fixture do
     {:ok, car} = Log.create_car(%{efficiency: 0.15, eid: 1, vid: 1, model: "G6", vin: "vin1"})
     car
@@ -124,23 +200,115 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       """
       UPDATE charging_processes
       SET end_date = '2026-01-15 11:00:00', start_battery_level = $2, end_battery_level = $3,
-          charge_energy_added = $4
+          charge_energy_added = $4, cost = $4
       WHERE id = $1
       """,
       [charge.id, start_level, end_level, energy_added]
     )
   end
 
-  defp run_panel_target(car, file, title) do
+  # A drive over positions {date, battery level, odometer[, range]}, with
+  # measured energy and the SoC of its first and last position.
+  defp positions_drive_fixture(car, net_kwh, positions) do
+    {:ok, drive} = Log.start_drive(car, positions |> hd() |> elem(0))
+    [first | _] = rows = Enum.map(positions, &position_fixture(drive, &1))
+    last = List.last(rows)
+
+    Repo.query!(
+      """
+      UPDATE drives d
+      SET end_date = e.date, start_position_id = s.id, end_position_id = e.id,
+          start_km = s.odometer, end_km = e.odometer, distance = e.odometer - s.odometer
+      FROM positions s, positions e
+      WHERE d.id = $1 AND s.id = $2 AND e.id = $3
+      """,
+      [drive.id, first.id, last.id]
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO xpengmate_drive_energy
+        (drive_id, energy_used_kwh, energy_recovered_kwh, soc_start, soc_end, coverage)
+      SELECT $1, $2, 0, s.battery_level, e.battery_level, 1.0
+      FROM positions s, positions e
+      WHERE s.id = $3 AND e.id = $4
+      """,
+      [drive.id, net_kwh, first.id, last.id]
+    )
+  end
+
+  defp position_fixture(drive_or_car, {date, level, odometer}),
+    do: position_fixture(drive_or_car, {date, level, odometer, level * 5.0})
+
+  defp position_fixture(drive_or_car, {date, level, odometer, range}) do
+    {:ok, position} =
+      Log.insert_position(drive_or_car, %{
+        date: date,
+        latitude: 0.0,
+        longitude: 0.0,
+        battery_level: level,
+        odometer: odometer,
+        ideal_battery_range_km: range,
+        rated_battery_range_km: range
+      })
+
+    position
+  end
+
+  # The shared query runs on drive and charge events for a month, and on
+  # positions for a day (Trip, Charging Stats) or with high precision
+  # (Statistics). The charge of the setup costs 1 per kWh.
+  defp assert_gross_consumption(car, kwh, km) do
+    day = {~U[2026-01-15 00:00:00Z], ~U[2026-01-16 00:00:00Z]}
+
+    actual =
+      for {label, time_range} <- [events: {@time_from, @time_to}, positions: day],
+          {file, panel} <- [{"trip.json", 32}, {"charging-stats.json", 26}],
+          into: %{} do
+        value =
+          case run_panel_target(car, file, panel, time_range: time_range) do
+            [[_metric, total, _consumption]] -> total
+            [[cost_per_100]] -> cost_per_100
+          end
+
+        {{file, label}, Float.round(value, 9)}
+      end
+
+    actual =
+      for {label, high_precision} <- [events: "0", positions: "1"], into: actual do
+        [[_from, _to, _display, _date, consumption, false]] =
+          run_panel_target(car, "statistics.json", 2,
+            ref_id: "D",
+            variables: %{"high_precision" => high_precision}
+          )
+
+        {{"statistics.json", label}, Float.round(consumption, 9)}
+      end
+
+    expected = %{
+      {"trip.json", :events} => Float.round(kwh, 9),
+      {"trip.json", :positions} => Float.round(kwh, 9),
+      {"charging-stats.json", :events} => Float.round(kwh / km * 100, 9),
+      {"charging-stats.json", :positions} => Float.round(kwh / km * 100, 9),
+      {"statistics.json", :events} => Float.round(kwh * 1000 / km, 9),
+      {"statistics.json", :positions} => Float.round(kwh * 1000 / km, 9)
+    }
+
+    assert actual == expected
+  end
+
+  defp run_panel_target(car, file, panel, opts \\ []) do
     dashboard = dashboard(file)
+    ref_id = opts[:ref_id]
 
     [sql] =
       for p <- panels(dashboard["panels"]),
-          p["title"] == title,
+          panel in [p["id"], p["title"]],
           t <- p["targets"],
+          ref_id in [nil, t["refId"]],
           do: t["rawSql"]
 
-    run_interpolated(sql, dashboard, car)
+    run_interpolated(sql, dashboard, car, opts)
   end
 
   defp run_aux(car) do
@@ -150,9 +318,9 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     Jason.decode!(json)
   end
 
-  defp run_interpolated(sql, dashboard, car) do
+  defp run_interpolated(sql, dashboard, car, opts \\ []) do
     units = @unit_variants |> hd() |> Map.put("car_id", to_string(car.id))
-    %{rows: rows} = Repo.query!(interpolate(sql, dashboard, units))
+    %{rows: rows} = Repo.query!(interpolate(sql, dashboard, units, opts))
     rows
   end
 
@@ -188,17 +356,26 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
   # Grafana interpolates variables in the frontend, then the Postgres backend
   # expands the $__ macros. A token neither step knows stays in the SQL.
-  defp interpolate(sql, dashboard, units) do
+  # The options :time_range ({from, to}) and :variables (name => value)
+  # replace the dashboard defaults.
+  defp interpolate(sql, dashboard, units, opts \\ []) do
+    {from, to} = time_range = Keyword.get(opts, :time_range, {@time_from, @time_to})
+
     variables =
       for variable <- template_variables(dashboard),
           value = variable_value(variable, units),
           into: %{
-            "__from" => {:time, @time_from},
-            "__to" => {:time, @time_to},
+            "__from" => {:time, from},
+            "__to" => {:time, to},
             "__interval" => {"1h", "1h", false},
             "__timezone" => {"UTC", "UTC", false}
           },
           do: {variable["name"], value}
+
+    variables =
+      for {name, value} <- Keyword.get(opts, :variables, %{}),
+          into: variables,
+          do: {name, {value, value, false}}
 
     interpolated =
       Regex.replace(@variable, sql, fn token, braced, format, plain ->
@@ -206,7 +383,7 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       end)
 
     Regex.replace(@macro, interpolated, fn token, name, args ->
-      expand_macro(name, args) || token
+      expand_macro(name, args, time_range) || token
     end)
   end
 
@@ -258,17 +435,17 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
 
   defp sql_string(value), do: "'" <> String.replace(value, "'", "''") <> "'"
 
-  defp expand_macro(name, args) do
-    from = "'#{DateTime.to_iso8601(@time_from)}'"
-    to = "'#{DateTime.to_iso8601(@time_to)}'"
+  defp expand_macro(name, args, {time_from, time_to}) do
+    from = "'#{DateTime.to_iso8601(time_from)}'"
+    to = "'#{DateTime.to_iso8601(time_to)}'"
 
     case {name, args |> String.split(",") |> Enum.map(&String.trim/1)} do
       {"time", [column]} -> ~s(#{column} AS "time")
       {"timeFilter", [column]} -> "#{column} BETWEEN #{from} AND #{to}"
       {"timeFrom", [""]} -> from
       {"timeTo", [""]} -> to
-      {"unixEpochFrom", [""]} -> to_string(DateTime.to_unix(@time_from))
-      {"unixEpochTo", [""]} -> to_string(DateTime.to_unix(@time_to))
+      {"unixEpochFrom", [""]} -> to_string(DateTime.to_unix(time_from))
+      {"unixEpochTo", [""]} -> to_string(DateTime.to_unix(time_to))
       {"timeGroup", [column, interval | _]} -> time_group(column, interval)
       {"timeGroupAlias", [column, interval | _]} -> time_group(column, interval, ~s( AS "time"))
       _ -> nil
