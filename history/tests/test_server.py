@@ -724,6 +724,21 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.assertEqual(self.charge(), (26.6, 24.0))
         self.assertEqual(self.efficiency(), 0.5)
 
+    def test_a_charge_that_ends_while_no_capacity_applies_is_split_once_one_applies(self):
+        self.db.execute("DELETE FROM xpengmate_charge_energy_job")
+        self.split(None)
+        (served_since,) = self.db.execute("SELECT created_at FROM xpengmate_charge_energy_job").fetchone()
+        self.db.execute(
+            "INSERT INTO charging_processes VALUES (2, 1, ?, 26.6, 24.0, 40, 50)", (served_since,)
+        )
+        self.split("80")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT charge_energy_added, charge_energy_used FROM charging_processes WHERE id = 2"
+            ).fetchone(),
+            (8.0, 26.6),
+        )
+
     def test_an_invalid_capacity_deletes_the_row_and_writes_no_factor(self):
         self.split("80")
         self.db.execute("UPDATE cars SET efficiency = 0.5")

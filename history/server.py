@@ -333,7 +333,6 @@ class HistoryService:
                     battery.MIN_MEASURED_DRIVES,
                 )
                 self._usable_unset_logged = True
-            return
         split_charge_energy.run(connection, vin, usable_kwh)
 
     def _store_usable_kwh(self, connection: Any, vin: str, setting_kwh: float | None) -> float | None:

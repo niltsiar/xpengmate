@@ -16,7 +16,8 @@ For each completed charging process of the car that this job has not handled:
   ``charge_energy_used`` (TeslaMate's own V x I integration) stays.
 
 Each handled process is a row in ``xpengmate_charge_energy_fixes``, so a rerun
-changes nothing. Processes that ended before ``xpengmate_charge_energy_job`` was
+changes nothing. ``xpengmate_charge_energy_job`` is created on the first pass that
+finds the car, also while no capacity applies. Processes that ended before it was
 created keep the values they were imported with.
 
 The queries use only plain columns, so they run on PostgreSQL and on SQLite.
@@ -78,16 +79,22 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
     return row[0] if row else None
 
 
-def split_charge_energy(
-    cursor: Any, car_id: int, usable_kwh: float, now: datetime
-) -> list[dict[str, Any]]:
-    """Handle the car's completed charging processes; return what was changed."""
+def start_job(cursor: Any, now: datetime) -> datetime:
+    """Create the job tables and row when missing; return the end date from which charges are split."""
     for statement in SCHEMA:
         cursor.execute(statement)
     since = _first(cursor, "SELECT created_at FROM xpengmate_charge_energy_job ORDER BY created_at LIMIT 1")
     if since is None:
         cursor.execute("INSERT INTO xpengmate_charge_energy_job (created_at) VALUES (%s)", (now,))
         since = now
+    return since
+
+
+def split_charge_energy(
+    cursor: Any, car_id: int, usable_kwh: float, now: datetime
+) -> list[dict[str, Any]]:
+    """Handle the car's completed charging processes; return what was changed."""
+    since = start_job(cursor, now)
     cursor.execute(
         "SELECT id, charge_energy_added, start_battery_level, end_battery_level"
         " FROM charging_processes p"
@@ -127,13 +134,19 @@ def split_charge_energy(
     return handled
 
 
-def run(connection: Any, vin: str, usable_kwh: float) -> list[dict[str, Any]]:
-    """One pass in one transaction, so a process is never changed without its record."""
+def run(connection: Any, vin: str, usable_kwh: float | None) -> list[dict[str, Any]]:
+    """One pass in one transaction, so a process is never changed without its record.
+
+    Without a capacity, the pass only starts the job.
+    """
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     with connection.transaction():
         with connection.cursor() as cursor:
             car_id = find_car(cursor, vin)
             if car_id is None:
                 _LOGGER.info("charge energy split found no car: set XPENG_VIN")
+                return []
+            if usable_kwh is None:
+                start_job(cursor, now)
                 return []
             return split_charge_energy(cursor, car_id, usable_kwh, now)
