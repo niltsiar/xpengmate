@@ -92,6 +92,19 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert run_aux(car)["CurrentCapacity"] == nil
   end
 
+  test "the gross consumption counts the energy added by a charge without used energy" do
+    car = car_fixture()
+    drive_fixture(car, 44, {9.3, 0.5})
+    charge_fixture(car, {20, 50}, 30.0, 33.0)
+    charge_fixture(car, {20, 80}, 60.0)
+
+    [[efficiency]] = run_panel_target(car, "efficiency.json", "Ø Consumption (gross)")
+    [[overview]] = run_panel_target(car, "overview.json", "Ø Consumption (gross)")
+
+    assert_in_delta efficiency, 20.0 * (33 + 60) / (30 + 60), 1.0e-9
+    assert_in_delta overview, 200.0 * (33 + 60) / (30 + 60), 1.0e-9
+  end
+
   describe "the gross consumption of the shared query" do
     setup do
       car = car_fixture()
@@ -188,7 +201,7 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     )
   end
 
-  defp charge_fixture(car, {start_level, end_level}, energy_added) do
+  defp charge_fixture(car, {start_level, end_level}, energy_added, energy_used \\ nil) do
     {:ok, charge} =
       Log.start_charging_process(
         car,
@@ -200,10 +213,10 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
       """
       UPDATE charging_processes
       SET end_date = '2026-01-15 11:00:00', start_battery_level = $2, end_battery_level = $3,
-          charge_energy_added = $4, cost = $4
+          charge_energy_added = $4, cost = $4, charge_energy_used = $5
       WHERE id = $1
       """,
-      [charge.id, start_level, end_level, energy_added]
+      [charge.id, start_level, end_level, energy_added, energy_used]
     )
   end
 
