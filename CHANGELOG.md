@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.5.16] - 2026-12-14
 
 Consumption, Vampire Drain and Battery Health no longer depend on the car's range estimate.
 XPENG cars show Dynamic range by default. It adapts to your recent consumption and is not linear in the battery energy, so range drop x efficiency misread the energy of a drive.
