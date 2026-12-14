@@ -33,11 +33,11 @@ defmodule TeslaMate.Repo.Migrations.CreateXpengmateDriveKwh do
     # NULL for a soc drive with a SoC drop below 3 (the integer SoC is too
     # coarse for one drive) and for a range drive with a range drop of 0; the
     # totals read net_kwh. capacity_kwh is the energy per 100% SoC drop of a
-    # measured drive with a SoC drop of 5 or more and an export coverage of
-    # 0.98 or more. The view reads drives (id, car_id, start_position_id,
-    # end_position_id, start/end_rated_range_km, start/end_ideal_range_km),
-    # positions (id, battery_level), cars (id, efficiency) and settings
-    # (preferred_range).
+    # measured drive with a positive net energy, a SoC drop of 5 or more and
+    # an export coverage of 0.98 or more. The view reads drives (id, car_id,
+    # start_position_id, end_position_id, start/end_rated_range_km,
+    # start/end_ideal_range_km), positions (id, battery_level), cars (id,
+    # efficiency) and settings (preferred_range).
     # Postgres refuses ALTER COLUMN TYPE on a column a view reads: a migration
     # that alters one of them must drop this view and create it again.
     execute """
@@ -50,6 +50,7 @@ defmodule TeslaMate.Repo.Migrations.CreateXpengmateDriveKwh do
             WHEN v.source = 'range' AND v.net_kwh <> 0 THEN v.net_kwh
         END AS net_kwh_known,
         CASE WHEN v.source = 'measured'
+            AND v.net_kwh > 0
             AND v.soc_start - v.soc_end >= 5
             AND v.coverage >= 0.98
             THEN v.net_kwh * 100 / (v.soc_start - v.soc_end)

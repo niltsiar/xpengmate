@@ -191,7 +191,7 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     assert %{source: "range", net_kwh: +0.0, net_kwh_known: nil} = kwh(range_zero)
   end
 
-  test "the capacity needs a measured drive with a SoC drop of 5 or more and 98% coverage" do
+  test "the capacity needs a measured drive with a SoC drop of 5 or more, 98% coverage and a positive net energy" do
     car = car_fixture(1)
     battery_fixture(car, 87.5)
     qualifying = drive_fixture(car, soc: {75, 70})
@@ -200,11 +200,14 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     energy_fixture(small_drop, 4.0, 0.4, {74, 70}, 1.0)
     low_coverage = drive_fixture(car, soc: {80, 70})
     energy_fixture(low_coverage, 9.0, 0.0, {80, 70}, 0.97)
+    negative_net = drive_fixture(car, soc: {80, 70})
+    energy_fixture(negative_net, 0.0, 5.0, {80, 70}, 1.0)
     soc_source = drive_fixture(car, soc: {80, 70})
 
     assert_in_delta kwh(qualifying).capacity_kwh, 90.0, 1.0e-9
     assert %{source: "measured", capacity_kwh: nil} = kwh(small_drop)
     assert %{source: "measured", capacity_kwh: nil} = kwh(low_coverage)
+    assert %{source: "measured", capacity_kwh: nil} = kwh(negative_net)
     assert %{source: "soc", capacity_kwh: nil} = kwh(soc_source)
   end
 
