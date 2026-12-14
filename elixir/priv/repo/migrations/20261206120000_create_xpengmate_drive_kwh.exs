@@ -64,8 +64,6 @@ defmodule TeslaMate.Repo.Migrations.CreateXpengmateDriveKwh do
                 WHEN 'soc' THEN GREATEST(k.start_level - k.end_level, 0) * k.usable_kwh / 100.0
                 WHEN 'range' THEN GREATEST(k.range_drop, 0) * k.efficiency
             END AS net_kwh,
-            k.energy_used_kwh AS discharged_kwh,
-            k.energy_recovered_kwh AS regen_kwh,
             CASE WHEN k.soc_start IS NOT NULL AND k.soc_end IS NOT NULL
                 THEN k.soc_start ELSE k.start_level END AS soc_start,
             CASE WHEN k.soc_start IS NOT NULL AND k.soc_end IS NOT NULL

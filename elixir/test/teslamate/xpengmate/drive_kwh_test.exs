@@ -91,8 +91,6 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
 
     assert %{
              source: "measured",
-             discharged_kwh: 5.0,
-             regen_kwh: 1.0,
              soc_start: 81,
              soc_end: 69,
              coverage: 0.75
@@ -106,7 +104,7 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     battery_fixture(car, 87.5)
     drive_id = drive_fixture(car, soc: {80, 70}, rated: {300, 280})
 
-    assert %{source: "soc", discharged_kwh: nil, regen_kwh: nil, soc_start: 80, soc_end: 70} =
+    assert %{source: "soc", soc_start: 80, soc_end: 70} =
              row = kwh(drive_id)
 
     assert_in_delta row.net_kwh, 8.75, 1.0e-9
@@ -116,7 +114,7 @@ defmodule TeslaMate.XpengMate.DriveKwhTest do
     car = car_fixture(1, 0.15)
     drive_id = drive_fixture(car, rated: {300, 280})
 
-    assert %{source: "range", discharged_kwh: nil, regen_kwh: nil} = row = kwh(drive_id)
+    assert %{source: "range"} = row = kwh(drive_id)
     assert_in_delta row.net_kwh, 3.0, 1.0e-9
   end
 
