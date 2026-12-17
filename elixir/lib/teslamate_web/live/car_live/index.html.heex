@@ -17,7 +17,7 @@
           <% @known_cars? -> %>
             <p class="mb-4">
               {gettext(
-                "Data collection is disabled for the known vehicles, or they are no longer in your Tesla account."
+                "Data collection is disabled for the known vehicles, or the engine no longer reports them."
               )}
               {link(gettext("Settings"),
                 to: Routes.live_path(@socket, TeslaMateWeb.SettingsLive.Index)
@@ -26,7 +26,7 @@
           <% true -> %>
             <p class="mb-4">
               {gettext(
-                "No vehicle was found when TeslaMate started. Once your vehicle shows up in the Tesla app, reload the vehicle list."
+                "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
               )}
             </p>
         <% end %>

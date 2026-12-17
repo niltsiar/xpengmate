@@ -294,8 +294,8 @@ msgstr "續航里程 (理想狀態)"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:274
 #, elixir-autogen, elixir-format
-msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
-msgstr "車輛顯示的預估剩餘里程，是依每公里固定耗電量（Wh/km）計算；此係數由 Tesla 決定，不因國家而異。表定里程則依該車款在不同市場的法規測試結果計算。"
+msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
+msgstr "車輛顯示的預估剩餘里程，是依每公里固定耗電量（Wh/km）計算；此係數由製造商決定，不因國家而異。表定里程則依該車款在不同市場的法規測試結果計算。"
 
 #: lib/teslamate_web/live/car_live/summary.ex:155
 #, elixir-autogen, elixir-format
@@ -593,8 +593,8 @@ msgstr "權杖無效"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:100
 #, elixir-autogen, elixir-format
-msgid "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}."
-msgstr "透過 Tesla API 取得權杖，需要具備程式設計經驗或使用第三方服務。更多資訊請見 %{here}。"
+msgid "XpengMate signs in to its engine with the provider token in the TOKEN environment variable. Information can be found %{here}."
+msgstr "XpengMate 使用 TOKEN 環境變數中的供應商權杖登入其引擎。更多資訊請見 %{here}。"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:93
 #, elixir-autogen, elixir-format
@@ -621,10 +621,10 @@ msgstr "如需更多資訊，請參閱 %{link} 的最新安裝指南。"
 msgid "The automatically generated encryption key used for the current session can be found <strong>in the application logs</strong>."
 msgstr "目前工作階段使用的加密金鑰是自動產生的，可在<strong>應用程式記錄</strong>中找到。"
 
-#: lib/teslamate_web/templates/layout/root.html.heex:153
+#: lib/teslamate_web/templates/layout/root.html.heex:161
 #, elixir-autogen, elixir-format
-msgid "To ensure that your <strong>Tesla API tokens are stored securely</strong>, an encryption key must be provided to TeslaMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
-msgstr "為確保您的 <strong>Tesla API 權杖安全儲存</strong>，必須透過 <code>ENCRYPTION_KEY</code> 環境變數向 TeslaMate 提供加密金鑰，否則<strong>每次重新啟動後都必須再次登入</strong>。"
+msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
+msgstr "為確保您的 <strong>API 權杖安全儲存</strong>，必須透過 <code>ENCRYPTION_KEY</code> 環境變數向 XpengMate 提供加密金鑰，否則<strong>每次重新啟動後都必須再次登入</strong>。"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:394
 #, elixir-autogen, elixir-format
@@ -648,8 +648,8 @@ msgstr "預計充電完成時間"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:60
 #, elixir-autogen, elixir-format
-msgid "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming."
-msgstr "您目前使用的是由 %{url} 提供的 API 金鑰（%{token}），TeslaMate 可透過此金鑰存取 Tesla 官方 Fleet API 及 Telemetry 串流資料。"
+msgid "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine."
+msgstr "您正在使用由 %{url} 提供的 API 金鑰（%{token}）。XpengMate 會用它從自身的引擎讀取車輛資料。"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:30
 #, elixir-autogen, elixir-format
@@ -789,8 +789,8 @@ msgstr "捨棄中斷的匯入"
 
 #: lib/teslamate_web/live/import_live/index.html.heex:169
 #, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
-msgstr "確定要捨棄這次中斷的匯入嗎？已完成檔案的進度記錄與拒絕報告將不再使用，已匯入 TeslaMate 的資料會保留。"
+msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
+msgstr "要捨棄這次中斷的匯入嗎？其已完成檔案的檢查點與拒絕報告將不再使用。已匯入的資料會保留。"
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -860,23 +860,23 @@ msgstr "上移"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:19
 #, elixir-autogen, elixir-format
-msgid "Data collection is disabled for the known vehicles, or they are no longer in your Tesla account."
-msgstr "已知車輛的資料收集已停用，或這些車輛已不在您的 Tesla 帳號中。"
+msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
+msgstr "已知車輛的資料收集已停用，或引擎不再回報這些車輛。"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:238
 #, elixir-autogen, elixir-format
-msgid "Fetches the vehicle list from your Tesla account once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
-msgstr "從您的 Tesla 帳號讀取一次車輛清單，並為尚未記錄的車輛開始記錄。正在進行的記錄不會中斷。"
+msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
+msgstr "從引擎取得一次車輛清單，並為尚未記錄的車輛開始記錄。執行中的記錄不會中斷。"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:40
 #, elixir-autogen, elixir-format
-msgid "Fetching the vehicles from the Tesla API failed: %{reason}"
-msgstr "從 Tesla API 讀取車輛失敗：%{reason}"
+msgid "Fetching the vehicles from the engine failed: %{reason}"
+msgstr "從引擎取得車輛失敗：%{reason}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:16
 #, elixir-autogen, elixir-format
-msgid "No new vehicle was found in your Tesla account."
-msgstr "您的 Tesla 帳號中沒有找到新車輛。"
+msgid "The engine reports no new vehicle."
+msgstr "引擎未回報新車輛。"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:12
 #, elixir-autogen, elixir-format
@@ -885,8 +885,8 @@ msgstr "目前沒有記錄任何車輛"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:28
 #, elixir-autogen, elixir-format
-msgid "No vehicle was found when TeslaMate started. Once your vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "TeslaMate 啟動時沒有找到車輛。等車輛出現在 Tesla App 後，請重新載入車輛清單。"
+msgid "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
+msgstr "XpengMate 啟動時找不到車輛。待引擎回報您的車輛後，請重新載入車輛清單。"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
 #: lib/teslamate_web/live/settings_live/index.html.heex:257
@@ -906,8 +906,8 @@ msgstr "已開始記錄：%{names}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:30
 #, elixir-autogen, elixir-format
-msgid "The Tesla API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
-msgstr "讀取車輛時已超過 Tesla API 的請求次數上限，請等待幾分鐘再重新載入。"
+msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
+msgstr "取得車輛時超過 API 請求速率限制。請等候幾分鐘再重新載入。"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:243
 #, elixir-autogen, elixir-format
@@ -921,8 +921,8 @@ msgstr "車輛"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:24
 #, elixir-autogen, elixir-format
-msgid "Your Tesla account does not contain a vehicle yet. Once the vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "您的 Tesla 帳號中還沒有車輛。等車輛出現在 Tesla App 後，請重新載入車輛清單。"
+msgid "The engine reports no vehicle yet. Once it reports your vehicle, reload the vehicle list."
+msgstr "引擎尚未回報任何車輛。回報您的車輛後，請重新載入車輛清單。"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:36
 #, elixir-autogen, elixir-format
@@ -962,5 +962,5 @@ msgstr[0] "已略過 %{count} 列資料，有效的資料列已繼續匯入。"
 
 #: lib/teslamate_web/live/import_live/index.ex:142
 #, elixir-autogen, elixir-format
-msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
-msgstr ""
+msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
+msgstr "匯入中的部分行程或充電無法關閉，因此匯入未完成。請重新啟動 XpengMate 後再試一次。如果改為捨棄中斷的匯入，它們會維持開啟狀態。"

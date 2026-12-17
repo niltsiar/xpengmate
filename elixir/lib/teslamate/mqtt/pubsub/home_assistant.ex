@@ -238,9 +238,9 @@ defmodule TeslaMate.Mqtt.PubSub.HomeAssistant do
 
   defp origin do
     %{
-      name: "TeslaMate",
+      name: "XpengMate",
       sw_version: TeslaMate.Version.version(),
-      support_url: "https://docs.teslamate.org/"
+      support_url: "https://github.com/niltsiar/xpengmate"
     }
   end
 

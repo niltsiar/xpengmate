@@ -13,7 +13,7 @@ defmodule TeslaMateWeb.VehicleReload do
   @spec hint(Vehicles.discovery() | nil) :: String.t() | nil
   def hint(nil), do: nil
 
-  def hint({:ok, []}), do: gettext("No new vehicle was found in your Tesla account.")
+  def hint({:ok, []}), do: gettext("The engine reports no new vehicle.")
 
   def hint({:ok, [_ | _] = cars}) do
     names = Enum.map_join(cars, ", ", fn %Car{} = car -> CarTitle.title(car) end)
@@ -22,13 +22,13 @@ defmodule TeslaMateWeb.VehicleReload do
 
   def hint({:error, :no_vehicles}) do
     gettext(
-      "Your Tesla account does not contain a vehicle yet. Once the vehicle shows up in the Tesla app, reload the vehicle list."
+      "The engine reports no vehicle yet. Once it reports your vehicle, reload the vehicle list."
     )
   end
 
   def hint({:error, :too_many_request}) do
     gettext(
-      "The Tesla API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
+      "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
     )
   end
 
@@ -37,7 +37,7 @@ defmodule TeslaMateWeb.VehicleReload do
   end
 
   def hint({:error, reason}) do
-    gettext("Fetching the vehicles from the Tesla API failed: %{reason}", reason: inspect(reason))
+    gettext("Fetching the vehicles from the engine failed: %{reason}", reason: inspect(reason))
   end
 
   @doc "Wording for a discovery whose process crashed."

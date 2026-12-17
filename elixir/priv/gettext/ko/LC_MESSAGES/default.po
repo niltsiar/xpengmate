@@ -294,8 +294,8 @@ msgstr "거리 (이상적)"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:274
 #, elixir-autogen, elixir-format
-msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
-msgstr "차량의 잔여거리 추정치는 고정 에너지 소비량(Wh/km)을 기준으로합니다. Wh/km 계수는 Tesla에 의해 결정되며 국가별로 다르지 않지만 정규 거리는 해당 차량의 다른 시장에서 규제 테스트를 기반으로합니다."
+msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
+msgstr "차량의 잔여거리 추정치는 고정 에너지 소비량(Wh/km)을 기준으로합니다. Wh/km 계수는 제조사에 의해 결정되며 국가별로 다르지 않지만 정규 거리는 해당 차량의 다른 시장에서 규제 테스트를 기반으로합니다."
 
 #: lib/teslamate_web/live/car_live/summary.ex:155
 #, elixir-autogen, elixir-format
@@ -595,8 +595,8 @@ msgstr "토큰이 잘못되었습니다."
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:100
 #, elixir-autogen, elixir-format
-msgid "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}."
-msgstr "Tesla API 토큰을 얻으러면 프로그래밍 경험이나 서드파티 서비스가 필요합니다. 관련된 정보는 %{here}에서 찾을 수 있습니다."
+msgid "XpengMate signs in to its engine with the provider token in the TOKEN environment variable. Information can be found %{here}."
+msgstr "XpengMate는 TOKEN 환경 변수의 제공자 토큰으로 엔진에 로그인합니다. 관련된 정보는 %{here}에서 찾을 수 있습니다."
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:93
 #, elixir-autogen, elixir-format
@@ -623,10 +623,10 @@ msgstr "자세한 내용은 %{link}에서 업데이트 된 설치가이드를 �
 msgid "The automatically generated encryption key used for the current session can be found <strong>in the application logs</strong>."
 msgstr "현재 사용하고 있는 암호화키는 자동으로 생성되었으며, <strong>애플리케이션 로그</strong> 폴더에서 찾을 수 있습니다."
 
-#: lib/teslamate_web/templates/layout/root.html.heex:153
-#, elixir-autogen, elixir-format, fuzzy
-msgid "To ensure that your <strong>Tesla API tokens are stored securely</strong>, an encryption key must be provided to TeslaMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
-msgstr "<strong>Tesla API 토큰을 안전하게 저장</strong>하려면 하나의 암호화 키가 <code>ENCRYPTION_KEY</code> 환경 변수를 통해 TeslaMate로 제공되어야 합니다. 그렇지 않으면 <strong>TeslaMate를 재시작할 때마다 다시 로그인</strong>해야 합니다."
+#: lib/teslamate_web/templates/layout/root.html.heex:161
+#, elixir-autogen, elixir-format
+msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
+msgstr "<strong>API 토큰을 안전하게 저장</strong>하려면 <code>ENCRYPTION_KEY</code> 환경 변수를 통해 XpengMate에 암호화 키를 제공해야 합니다. 그렇지 않으면 <strong>재시작할 때마다 로그인해야 합니다</strong>."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:394
 #, elixir-autogen, elixir-format
@@ -649,9 +649,9 @@ msgid "Expected Finish Time"
 msgstr "예상 종료 시간"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:60
-#, elixir-autogen, elixir-format, fuzzy
-msgid "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming."
-msgstr "%{url} 에서 제공한 API 키 (%{token}) 를 사용하고 있습니다. 이 키를 통해 TeslaMate는 공식 Tesla Fleet API 및 Tesla 텔레메트리 스트리밍에 액세스할 수 있습니다."
+#, elixir-autogen, elixir-format
+msgid "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine."
+msgstr "%{url}에서 제공한 API 키(%{token})를 사용 중입니다. 이 키로 XpengMate가 자체 엔진에서 차량 데이터를 읽습니다."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:30
 #, elixir-autogen, elixir-format
@@ -791,8 +791,8 @@ msgstr ""
 
 #: lib/teslamate_web/live/import_live/index.html.heex:169
 #, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
-msgstr ""
+msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
+msgstr "중단된 이 가져오기를 취소하시겠습니까? 완료된 파일의 체크포인트와 거부 보고서는 더 이상 사용되지 않습니다. 이미 가져온 데이터는 유지됩니다."
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -862,23 +862,23 @@ msgstr ""
 
 #: lib/teslamate_web/live/car_live/index.html.heex:19
 #, elixir-autogen, elixir-format
-msgid "Data collection is disabled for the known vehicles, or they are no longer in your Tesla account."
-msgstr ""
+msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
+msgstr "알려진 차량의 데이터 수집이 비활성화되었거나, 엔진이 더 이상 해당 차량을 보고하지 않습니다."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:238
 #, elixir-autogen, elixir-format
-msgid "Fetches the vehicle list from your Tesla account once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
-msgstr ""
+msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
+msgstr "엔진에서 차량 목록을 한 번 가져와 아직 기록되지 않은 차량의 기록을 시작합니다. 실행 중인 기록은 중단되지 않습니다."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:40
 #, elixir-autogen, elixir-format
-msgid "Fetching the vehicles from the Tesla API failed: %{reason}"
-msgstr ""
+msgid "Fetching the vehicles from the engine failed: %{reason}"
+msgstr "엔진에서 차량을 가져오지 못했습니다: %{reason}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:16
 #, elixir-autogen, elixir-format
-msgid "No new vehicle was found in your Tesla account."
-msgstr ""
+msgid "The engine reports no new vehicle."
+msgstr "엔진이 새 차량을 보고하지 않습니다."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:12
 #, elixir-autogen, elixir-format
@@ -887,8 +887,8 @@ msgstr ""
 
 #: lib/teslamate_web/live/car_live/index.html.heex:28
 #, elixir-autogen, elixir-format
-msgid "No vehicle was found when TeslaMate started. Once your vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr ""
+msgid "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
+msgstr "XpengMate가 시작될 때 차량을 찾지 못했습니다. 엔진이 차량을 보고하면 차량 목록을 다시 불러오세요."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
 #: lib/teslamate_web/live/settings_live/index.html.heex:257
@@ -908,8 +908,8 @@ msgstr ""
 
 #: lib/teslamate_web/live/vehicle_reload.ex:30
 #, elixir-autogen, elixir-format
-msgid "The Tesla API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
-msgstr ""
+msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
+msgstr "차량을 가져오는 중 API 요청 한도를 초과했습니다. 몇 분 기다린 후 다시 불러오세요."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:243
 #, elixir-autogen, elixir-format
@@ -923,8 +923,8 @@ msgstr ""
 
 #: lib/teslamate_web/live/vehicle_reload.ex:24
 #, elixir-autogen, elixir-format
-msgid "Your Tesla account does not contain a vehicle yet. Once the vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr ""
+msgid "The engine reports no vehicle yet. Once it reports your vehicle, reload the vehicle list."
+msgstr "엔진이 아직 차량을 보고하지 않습니다. 차량이 보고되면 차량 목록을 다시 불러오세요."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:36
 #, elixir-autogen, elixir-format
@@ -964,5 +964,5 @@ msgstr[0] ""
 
 #: lib/teslamate_web/live/import_live/index.ex:142
 #, elixir-autogen, elixir-format
-msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
-msgstr ""
+msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
+msgstr "가져오기의 일부 주행 또는 충전을 종료할 수 없어 가져오기가 완료되지 않았습니다. 다시 시도하려면 XpengMate를 재시작하세요. 대신 중단된 가져오기를 취소하면 해당 항목은 열린 상태로 남습니다."

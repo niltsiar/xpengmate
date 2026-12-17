@@ -97,7 +97,7 @@ defmodule TeslaMateWeb.CarLive.Indextest do
     test "explains that nothing was found at start-up", %{conn: conn} do
       assert {:ok, view, html} = live(conn, "/")
       assert html =~ "No vehicle is logged"
-      assert html =~ "No vehicle was found when TeslaMate started"
+      assert html =~ "No vehicle was found when XpengMate started"
       assert button_enabled?(view)
     end
 
@@ -111,7 +111,7 @@ defmodule TeslaMateWeb.CarLive.Indextest do
       assert {:ok, view, html} = live(conn, "/")
       assert html =~ "Data collection is disabled for the known vehicles"
       assert html =~ ~s(href="/settings")
-      refute html =~ "when TeslaMate started"
+      refute html =~ "when XpengMate started"
       assert button_enabled?(view)
     end
 
@@ -142,7 +142,7 @@ defmodule TeslaMateWeb.CarLive.Indextest do
         assert {:ok, view, _html} = live(conn, "/")
         html = reload(view)
 
-        assert html =~ "does not contain a vehicle yet"
+        assert html =~ "The engine reports no vehicle yet"
         assert button_enabled?(view)
       end
     end
@@ -166,7 +166,7 @@ defmodule TeslaMateWeb.CarLive.Indextest do
 
       with_mock Api, [:passthrough], list_vehicles: list_vehicles do
         assert {:ok, view, _html} = live(conn, "/")
-        assert reload(view) =~ "Fetching the vehicles from the Tesla API failed: :timeout"
+        assert reload(view) =~ "Fetching the vehicles from the engine failed: :timeout"
         assert button_enabled?(view)
       end
     end

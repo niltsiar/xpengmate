@@ -294,8 +294,8 @@ msgstr "Reichweite (ideal)"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:274
 #, elixir-autogen, elixir-format
-msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
-msgstr "Die Schätzung der verbleibenden Reichweite basiert auf einem fixen Energieverbrauch in Wh/km. Der Wh/km-Faktor wird von Tesla bestimmt und ist nicht länderspezifisch, wohingegen die 'rated' Reichweite auf regulatorischen Tests in den verschiedenen Märkten für dieses Fahrzeug basiert."
+msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
+msgstr "Die Schätzung der verbleibenden Reichweite basiert auf einem fixen Energieverbrauch in Wh/km. Der Wh/km-Faktor wird vom Hersteller bestimmt und ist nicht länderspezifisch, wohingegen die 'rated' Reichweite auf regulatorischen Tests in den verschiedenen Märkten für dieses Fahrzeug basiert."
 
 #: lib/teslamate_web/live/car_live/summary.ex:155
 #, elixir-autogen, elixir-format
@@ -595,8 +595,8 @@ msgstr "Tokens sind ungültig"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:100
 #, elixir-autogen, elixir-format
-msgid "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}."
-msgstr "Der Abruf von Tokens über die Tesla-API erfordert Programmierkenntnisse oder einen Drittanbieterdienst. Informationen dazu sind %{here} verfügbar."
+msgid "XpengMate signs in to its engine with the provider token in the TOKEN environment variable. Information can be found %{here}."
+msgstr "XpengMate meldet sich bei seiner Engine mit dem Provider-Token aus der Umgebungsvariable TOKEN an. Informationen dazu sind %{here} verfügbar."
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:93
 #, elixir-autogen, elixir-format
@@ -623,10 +623,10 @@ msgstr "Weitere Informationen findest du in den aktualisierten Installationsanle
 msgid "The automatically generated encryption key used for the current session can be found <strong>in the application logs</strong>."
 msgstr "Der automatisch generierte Verschlüsselungscode, der für die aktuelle Sitzung verwendet wird, ist <strong>in den Anwendungslogs einsehbar</strong>."
 
-#: lib/teslamate_web/templates/layout/root.html.heex:153
+#: lib/teslamate_web/templates/layout/root.html.heex:161
 #, elixir-autogen, elixir-format
-msgid "To ensure that your <strong>Tesla API tokens are stored securely</strong>, an encryption key must be provided to TeslaMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
-msgstr "Um sicherzustellen, dass deine <strong>Tesla-API-Tokens sicher gespeichert</strong> werden, muss TeslaMate ein Verschlüsselungscode mittels der Umgebungsvariable <code>ENCRYPTION_KEY</code> übergeben werden. Andernfalls ist <strong>nach jedem Neustart eine erneute Anmeldung erforderlich</strong>."
+msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
+msgstr "Um sicherzustellen, dass deine <strong>API-Tokens sicher gespeichert</strong> werden, muss XpengMate ein Verschlüsselungsschlüssel über die Umgebungsvariable <code>ENCRYPTION_KEY</code> übergeben werden. Andernfalls <strong>ist nach jedem Neustart eine Anmeldung erforderlich</strong>."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:394
 #, elixir-autogen, elixir-format
@@ -650,8 +650,8 @@ msgstr "Erwartete Endzeit"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:60
 #, elixir-autogen, elixir-format
-msgid "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming."
-msgstr "Du verwendest den API-Schlüssel (%{token}), der von %{url} bereitgestellt wird. Er ermöglicht deinem TeslaMate den Zugriff auf die offizielle Tesla Fleet API und Tesla Telemetry Streaming."
+msgid "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine."
+msgstr "Du verwendest den API-Schlüssel (%{token}) von %{url}. Damit liest XpengMate die Fahrzeugdaten aus seiner Engine."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:30
 #, elixir-autogen, elixir-format
@@ -791,8 +791,8 @@ msgstr "Unterbrochenen Import verwerfen"
 
 #: lib/teslamate_web/live/import_live/index.html.heex:169
 #, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
-msgstr "Diesen unterbrochenen Import verwerfen? Die Checkpoints abgeschlossener Dateien und der Bericht über abgelehnte Zeilen werden dann nicht mehr verwendet. Bereits importierte TeslaMate-Daten bleiben erhalten."
+msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
+msgstr "Diesen unterbrochenen Import verwerfen? Seine Checkpoints für abgeschlossene Dateien und der Bericht über abgelehnte Daten werden nicht mehr verwendet. Bereits importierte Daten bleiben erhalten."
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -862,23 +862,23 @@ msgstr "Nach oben verschieben"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:19
 #, elixir-autogen, elixir-format
-msgid "Data collection is disabled for the known vehicles, or they are no longer in your Tesla account."
-msgstr "Für die bekannten Fahrzeuge ist die Datenerfassung deaktiviert, oder sie sind nicht mehr in deinem Tesla-Konto."
+msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
+msgstr "Die Datenerfassung ist für die bekannten Fahrzeuge deaktiviert, oder die Engine meldet sie nicht mehr."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:238
 #, elixir-autogen, elixir-format
-msgid "Fetches the vehicle list from your Tesla account once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
-msgstr "Ruft die Fahrzeugliste deines Tesla-Kontos einmal ab und startet die Aufzeichnung für Fahrzeuge, die noch nicht aufgezeichnet werden. Laufende Aufzeichnungen werden nicht unterbrochen."
+msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
+msgstr "Ruft die Fahrzeugliste einmal von der Engine ab und startet die Aufzeichnung für Fahrzeuge, die noch nicht aufgezeichnet werden. Laufende Aufzeichnungen werden nicht unterbrochen."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:40
 #, elixir-autogen, elixir-format
-msgid "Fetching the vehicles from the Tesla API failed: %{reason}"
-msgstr "Das Abrufen der Fahrzeuge von der Tesla-API ist fehlgeschlagen: %{reason}"
+msgid "Fetching the vehicles from the engine failed: %{reason}"
+msgstr "Abruf der Fahrzeuge von der Engine fehlgeschlagen: %{reason}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:16
 #, elixir-autogen, elixir-format
-msgid "No new vehicle was found in your Tesla account."
-msgstr "In deinem Tesla-Konto wurde kein neues Fahrzeug gefunden."
+msgid "The engine reports no new vehicle."
+msgstr "Die Engine meldet kein neues Fahrzeug."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:12
 #, elixir-autogen, elixir-format
@@ -887,8 +887,8 @@ msgstr "Kein Fahrzeug wird aufgezeichnet"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:28
 #, elixir-autogen, elixir-format
-msgid "No vehicle was found when TeslaMate started. Once your vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "Beim Start von TeslaMate wurde kein Fahrzeug gefunden. Sobald dein Fahrzeug in der Tesla-App erscheint, lade die Fahrzeugliste neu."
+msgid "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
+msgstr "Beim Start von XpengMate wurde kein Fahrzeug gefunden. Sobald die Engine dein Fahrzeug meldet, lade die Fahrzeugliste neu."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
 #: lib/teslamate_web/live/settings_live/index.html.heex:257
@@ -908,8 +908,8 @@ msgstr "Aufzeichnung gestartet für: %{names}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:30
 #, elixir-autogen, elixir-format
-msgid "The Tesla API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
-msgstr "Beim Abrufen der Fahrzeuge wurde das Anfragelimit der Tesla-API überschritten. Bitte warte einige Minuten, bevor du neu lädst."
+msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
+msgstr "Das API-Anfragelimit wurde beim Abrufen der Fahrzeuge überschritten. Bitte warte ein paar Minuten, bevor du neu lädst."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:243
 #, elixir-autogen, elixir-format
@@ -923,8 +923,8 @@ msgstr "Fahrzeuge"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:24
 #, elixir-autogen, elixir-format
-msgid "Your Tesla account does not contain a vehicle yet. Once the vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "Dein Tesla-Konto enthält noch kein Fahrzeug. Sobald das Fahrzeug in der Tesla-App erscheint, lade die Fahrzeugliste neu."
+msgid "The engine reports no vehicle yet. Once it reports your vehicle, reload the vehicle list."
+msgstr "Die Engine meldet noch kein Fahrzeug. Sobald sie dein Fahrzeug meldet, lade die Fahrzeugliste neu."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:36
 #, elixir-autogen, elixir-format
@@ -965,5 +965,5 @@ msgstr[1] "%{count} Zeilen übersprungen. Gültige Zeilen wurden weiter importie
 
 #: lib/teslamate_web/live/import_live/index.ex:142
 #, elixir-autogen, elixir-format
-msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
-msgstr "Einige Fahrten oder Ladevorgänge des Imports konnten nicht abgeschlossen werden, daher ist der Import nicht vollständig. Starte TeslaMate neu, um es erneut zu versuchen. Wenn du den unterbrochenen Import stattdessen verwirfst, bleiben sie offen."
+msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
+msgstr "Einige Fahrten oder Ladevorgänge des Imports konnten nicht abgeschlossen werden, daher ist der Import nicht vollständig. Starte XpengMate neu, um es erneut zu versuchen. Wenn du den unterbrochenen Import stattdessen verwirfst, bleiben sie offen."

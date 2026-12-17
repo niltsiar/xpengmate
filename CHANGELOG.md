@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+The web app, the dashboards and the Home Assistant discovery name XpengMate and its engine, not Tesla or TeslaMate.
+
+### Before you upgrade
+
+- The Dashboards menu of each dashboard lists the dashboards with the tag `xpengmate`, not `tesla`. Give a custom dashboard of yours the tag `xpengmate` to keep it in that menu
+
+### Improvements and bug fixes
+
+- fix(web): the sign-in page, the encryption key warning, the vehicle list hints, the import page and the settings page name XpengMate and its engine instead of Tesla, TeslaMate or a Tesla account. The changed texts are translated in all 19 languages besides English
+- fix(web): the firmware version links to the XPENG release notes at xpeng.guru, not to the Tesla release notes
+- fix(web): the settings page links to the XpengMate repository and README, and the encryption key warning and the sign-in page link to the README, not to the TeslaMate docs
+- fix(web): the GPX export names XpengMate as its creator
+- fix(mqtt): the origin of the Home Assistant discovery names XpengMate and links to its repository. Entity IDs and MQTT topics do not change
+- fix(i18n): `default.pot` lists every message of the sources again, and the Simplified Chinese label of the streaming API no longer names Tesla
+
+#### Dashboards
+
+- fix(grafana): the dashboards carry the tag `xpengmate` instead of `tesla`
+- fix(grafana): the Updates dashboard links each version to the XPENG release notes at xpeng.guru
+- fix(grafana): the efficiency description of Battery Health no longer names TeslaMate
+
 ## [4.5.16] - 2026-12-14
 
 Consumption, Vampire Drain and Battery Health no longer depend on the car's range estimate.

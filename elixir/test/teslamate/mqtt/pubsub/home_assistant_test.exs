@@ -108,9 +108,9 @@ defmodule TeslaMate.Mqtt.PubSub.HomeAssistantTest do
     refute Map.has_key?(device, "sw_version")
     refute Map.has_key?(device, "serial_number")
 
-    assert decoded["origin"]["name"] == "TeslaMate"
+    assert decoded["origin"]["name"] == "XpengMate"
     assert is_binary(decoded["origin"]["sw_version"])
-    assert decoded["origin"]["support_url"] == "https://docs.teslamate.org/"
+    assert decoded["origin"]["support_url"] == "https://github.com/niltsiar/xpengmate"
   end
 
   test "repeated migrations publish byte-identical complete device configs", %{test: name} do

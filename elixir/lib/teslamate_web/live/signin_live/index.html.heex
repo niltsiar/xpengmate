@@ -58,7 +58,7 @@
 
           {raw(
             gettext(
-              "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming.",
+              "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine.",
               token: @token,
               url: safe_to_string(provider_link)
             )
@@ -91,14 +91,14 @@
         <p class="is-size-7 has-text-centered is-italic has-text-weight-light">
           <% here_link =
             link(gettext("here"),
-              to: "https://docs.teslamate.org/docs/installation/tokens",
+              to: "https://github.com/niltsiar/xpengmate#readme",
               target: "_blank",
               rel: "noopener noreferrer"
             ) %>
 
           {raw(
             gettext(
-              "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}.",
+              "XpengMate signs in to its engine with the provider token in the TOKEN environment variable. Information can be found %{here}.",
               here: safe_to_string(here_link)
             )
           )}

@@ -144,8 +144,8 @@
         <%= if not TeslaMate.Vault.encryption_key_provided?() or
               (not TeslaMate.Api.signed_in?() and not TeslaMate.Auth.can_decrypt_tokens?()) do %>
           <% docs_link =
-            link("docs.teslamate.org",
-              to: "https://docs.teslamate.org",
+            link("github.com/niltsiar/xpengmate",
+              to: "https://github.com/niltsiar/xpengmate#readme",
               target: "_blank",
               rel: "noopener noreferrer"
             ) %>
@@ -159,7 +159,7 @@
             <p class="subtitle is-6">
               {raw(
                 gettext(
-                  "To ensure that your <strong>Tesla API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
+                  "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
                 )
               )}
             </p>

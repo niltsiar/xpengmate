@@ -197,7 +197,7 @@
             end %>
           <%= if @summary.update_version do %>
             <%= link to:
-                      "https://www.notateslaapp.com/software-updates/version/#{@summary.update_version}/release-notes",
+                      "https://xpeng.guru/releasenote/",
                     target: "_blank",
                     rel: "noopener noreferrer",
                     class: "icon has-text-inherit has-tooltip-top has-tooltip-left-mobile",
@@ -484,8 +484,7 @@
               <td class="has-text-weight-medium">{gettext("Version")}</td>
               <td>
                 {link(@summary.version,
-                  to:
-                    "https://www.notateslaapp.com/software-updates/version/#{@summary.version}/release-notes",
+                  to: "https://xpeng.guru/releasenote/",
                   target: "_blank",
                   rel: "noopener noreferrer"
                 )}

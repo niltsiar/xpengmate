@@ -37,7 +37,7 @@
       "includeVars": false,
       "keepTime": false,
       "tags": [
-        "tesla"
+        "xpengmate"
       ],
       "targetBlank": false,
       "title": "Dashboards",
@@ -601,7 +601,7 @@
   "refresh": "",
   "schemaVersion": 42,
   "tags": [
-    "tesla"
+    "xpengmate"
   ],
   "templating": {
     "list": [

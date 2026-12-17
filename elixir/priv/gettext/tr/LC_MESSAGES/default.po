@@ -294,8 +294,8 @@ msgstr "Menzil (ideal)"
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:274
 #, elixir-autogen, elixir-format
-msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by Tesla and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
-msgstr "Aracın kalan menzil tahmini Wh/km cinsinden belirlenmiş sabit bir enerji tüketimine göre temel alınmıştır. Hesaplanan menzil, düzenleyici kurumların ilgili piyasalarda bu araç için yaptığı testlere göre temel alınırken Wh/km çarpanı Tesla tarafından belirlenir ve ülkeye özgü değildir."
+msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
+msgstr "Aracın kalan menzil tahmini Wh/km cinsinden belirlenmiş sabit bir enerji tüketimine göre temel alınmıştır. Hesaplanan menzil, düzenleyici kurumların ilgili piyasalarda bu araç için yaptığı testlere göre temel alınırken Wh/km çarpanı üretici tarafından belirlenir ve ülkeye özgü değildir."
 
 #: lib/teslamate_web/live/car_live/summary.ex:155
 #, elixir-autogen, elixir-format
@@ -595,8 +595,8 @@ msgstr "Token'lar geçersiz"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:100
 #, elixir-autogen, elixir-format
-msgid "Obtaining tokens through the Tesla API requires programming experience or a 3rd-party service. Information can be found %{here}."
-msgstr "Tesla API üzerinden token almak programlama deneyimi veya üçüncü taraf bir hizmet gerektirir. Ayrıntılı bilgi için %{here} bakabilirsiniz."
+msgid "XpengMate signs in to its engine with the provider token in the TOKEN environment variable. Information can be found %{here}."
+msgstr "XpengMate, TOKEN ortam değişkenindeki sağlayıcı token'ı ile motoruna oturum açar. Ayrıntılı bilgi için %{here} bakabilirsiniz."
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:93
 #, elixir-autogen, elixir-format
@@ -623,10 +623,10 @@ msgstr "Daha fazla bilgi için %{link} adresindeki güncel kurulum kılavuzları
 msgid "The automatically generated encryption key used for the current session can be found <strong>in the application logs</strong>."
 msgstr "Mevcut oturum için otomatik olarak oluşturulan şifreleme anahtarını <strong>uygulama loglarında</strong> bulabilirsiniz."
 
-#: lib/teslamate_web/templates/layout/root.html.heex:153
+#: lib/teslamate_web/templates/layout/root.html.heex:161
 #, elixir-autogen, elixir-format
-msgid "To ensure that your <strong>Tesla API tokens are stored securely</strong>, an encryption key must be provided to TeslaMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
-msgstr "<strong>Tesla API token'larınızın güvenli bir şekilde saklanması</strong> için TeslaMate'e <code>ENCRYPTION_KEY</code> ortam değişkeni aracılığıyla bir şifreleme anahtarı sağlanmalıdır. Aksi takdirde <strong>her yeniden başlatmadan sonra yeniden oturum açmanız gerekir</strong>."
+msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
+msgstr "<strong>API token'larınızın güvenli bir şekilde saklanması</strong> için XpengMate'e <code>ENCRYPTION_KEY</code> ortam değişkeni aracılığıyla bir şifreleme anahtarı verilmelidir. Aksi takdirde <strong>her yeniden başlatmadan sonra oturum açmak gerekir</strong>."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:394
 #, elixir-autogen, elixir-format
@@ -650,8 +650,8 @@ msgstr "Tahmini Bitiş Zamanı"
 
 #: lib/teslamate_web/live/signin_live/index.html.heex:60
 #, elixir-autogen, elixir-format
-msgid "You are using the API key (%{token}) provided by %{url}. It will allow your TeslaMate to access the official Tesla Fleet API and Tesla Telemetry streaming."
-msgstr "%{url} tarafından sağlanan API anahtarını (%{token}) kullanıyorsunuz. Bu anahtar, TeslaMate'in resmi Tesla Fleet API'ye ve Tesla Telemetry akışına erişmesini sağlar."
+msgid "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine."
+msgstr "%{url} tarafından sağlanan API anahtarını (%{token}) kullanıyorsunuz. Bu anahtarla XpengMate araç verilerini kendi motorundan okur."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:30
 #, elixir-autogen, elixir-format
@@ -791,8 +791,8 @@ msgstr "Yarıda kalan içe aktarmadan vazgeç"
 
 #: lib/teslamate_web/live/import_live/index.html.heex:169
 #, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Imported TeslaMate data is kept."
-msgstr "Yarıda kalan bu içe aktarmadan vazgeçilsin mi? Tamamlanan dosyaların kontrol noktaları ve ret raporu artık kullanılmayacak. İçe aktarılmış TeslaMate verileri korunur."
+msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
+msgstr "Bu yarıda kalan içe aktarma silinsin mi? Tamamlanan dosyaların kontrol noktaları ve reddedilenler raporu artık kullanılmayacak. Zaten içe aktarılmış veriler korunur."
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -862,23 +862,23 @@ msgstr "Yukarı taşı"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:19
 #, elixir-autogen, elixir-format
-msgid "Data collection is disabled for the known vehicles, or they are no longer in your Tesla account."
-msgstr "Bilinen araçlar için veri toplama devre dışı ya da bu araçlar artık Tesla hesabınızda değil."
+msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
+msgstr "Bilinen araçlar için veri toplama devre dışı veya motor artık bu araçları bildirmiyor."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:238
 #, elixir-autogen, elixir-format
-msgid "Fetches the vehicle list from your Tesla account once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
-msgstr "Araç listesini Tesla hesabınızdan bir kez alır ve henüz kaydı tutulmayan araçlar için kayda başlar. Devam eden kayıt işlemleri kesintiye uğramaz."
+msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
+msgstr "Araç listesini motordan bir kez alır ve henüz kaydedilmeyen araçlar için kaydı başlatır. Çalışan kayıtlar kesilmez."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:40
 #, elixir-autogen, elixir-format
-msgid "Fetching the vehicles from the Tesla API failed: %{reason}"
-msgstr "Araçlar Tesla API'den alınamadı: %{reason}"
+msgid "Fetching the vehicles from the engine failed: %{reason}"
+msgstr "Araçlar motordan alınamadı: %{reason}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:16
 #, elixir-autogen, elixir-format
-msgid "No new vehicle was found in your Tesla account."
-msgstr "Tesla hesabınızda yeni bir araç bulunamadı."
+msgid "The engine reports no new vehicle."
+msgstr "Motor yeni bir araç bildirmiyor."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:12
 #, elixir-autogen, elixir-format
@@ -887,8 +887,8 @@ msgstr "Kaydı tutulan araç yok"
 
 #: lib/teslamate_web/live/car_live/index.html.heex:28
 #, elixir-autogen, elixir-format
-msgid "No vehicle was found when TeslaMate started. Once your vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "TeslaMate başlatıldığında hiç araç bulunamadı. Aracınız Tesla uygulamasında göründüğünde araç listesini yeniden yükleyin."
+msgid "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
+msgstr "XpengMate başladığında araç bulunamadı. Motor aracınızı bildirdiğinde araç listesini yeniden yükleyin."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
 #: lib/teslamate_web/live/settings_live/index.html.heex:257
@@ -908,8 +908,8 @@ msgstr "Kayıt başlatılan araçlar: %{names}"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:30
 #, elixir-autogen, elixir-format
-msgid "The Tesla API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
-msgstr "Araçlar alınırken Tesla API istek sınırı aşıldı. Lütfen yeniden yüklemeden önce birkaç dakika bekleyin."
+msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
+msgstr "Araçlar alınırken API istek sınırı aşıldı. Yeniden yüklemeden önce lütfen birkaç dakika bekleyin."
 
 #: lib/teslamate_web/live/settings_live/index.html.heex:243
 #, elixir-autogen, elixir-format
@@ -923,8 +923,8 @@ msgstr "Araçlar"
 
 #: lib/teslamate_web/live/vehicle_reload.ex:24
 #, elixir-autogen, elixir-format
-msgid "Your Tesla account does not contain a vehicle yet. Once the vehicle shows up in the Tesla app, reload the vehicle list."
-msgstr "Tesla hesabınızda henüz bir araç yok. Araç Tesla uygulamasında göründüğünde araç listesini yeniden yükleyin."
+msgid "The engine reports no vehicle yet. Once it reports your vehicle, reload the vehicle list."
+msgstr "Motor henüz bir araç bildirmiyor. Aracınızı bildirdiğinde araç listesini yeniden yükleyin."
 
 #: lib/teslamate_web/live/vehicle_reload.ex:36
 #, elixir-autogen, elixir-format
@@ -965,5 +965,5 @@ msgstr[1] "%{count} satır atlandı. Geçerli satırlar işlenmeye devam etti."
 
 #: lib/teslamate_web/live/import_live/index.ex:142
 #, elixir-autogen, elixir-format
-msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
-msgstr ""
+msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
+msgstr "İçe aktarmadaki bazı sürüşler veya şarjlar kapatılamadı, bu nedenle içe aktarma tamamlanmadı. Yeniden denemek için XpengMate'i yeniden başlatın. Bunun yerine yarıda kalan içe aktarmayı silerseniz bunlar açık kalır."
