@@ -1059,8 +1059,8 @@
           "sw_version": "2026.20.1"
         },
         "origin": {
-          "name": "TeslaMate",
-          "support_url": "https://docs.teslamate.org/",
+          "name": "XpengMate",
+          "support_url": "https://github.com/niltsiar/xpengmate",
           "sw_version": "$teslamate_version"
         }
       }

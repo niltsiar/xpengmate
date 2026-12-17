@@ -32,7 +32,7 @@
       "asDropdown": true,
       "icon": "external link",
       "tags": [
-        "tesla"
+        "xpengmate"
       ],
       "title": "Dashboards",
       "type": "dashboards"
@@ -1464,7 +1464,7 @@
   "refresh": false,
   "schemaVersion": 42,
   "tags": [
-    "tesla"
+    "xpengmate"
   ],
   "templating": {
     "list": [

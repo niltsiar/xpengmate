@@ -302,7 +302,7 @@ defmodule TeslaMateWeb.CarControllerTest do
       assert update_attrs_map["data-tooltip"] == "Software Update available (2020.4.1)"
 
       assert update_attrs_map["href"] ==
-               "https://www.notateslaapp.com/software-updates/version/2020.4.1/release-notes"
+               "https://xpeng.guru/releasenote/"
 
       assert table_row(html, "Outside Temperature", "24 °C")
       assert table_row(html, "Inside Temperature", "23.2 °C")
@@ -313,8 +313,7 @@ defmodule TeslaMateWeb.CarControllerTest do
                "Version",
                {"a",
                 [
-                  {"href",
-                   "https://www.notateslaapp.com/software-updates/version/2019.40.50.7/release-notes"},
+                  {"href", "https://xpeng.guru/releasenote/"},
                   {"rel", "noopener noreferrer"},
                   {"target", "_blank"}
                 ], ["2019.40.50.7"]}

@@ -140,7 +140,7 @@ defmodule TeslaMateWeb.ImportLive.Index do
 
   defp import_error(:sessions_left_open) do
     gettext(
-      "Some drives or charges of the import could not be closed, so the import is not complete. Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
+      "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
     )
   end
 

@@ -237,7 +237,7 @@ defmodule TeslaMateWeb.ImportLiveTest do
           assert html =~ "Some drives or charges of the import could not be closed"
 
           assert html =~
-                   "Restart TeslaMate to try again. If you discard the interrupted import instead, they stay open."
+                   "Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
 
           refute html =~ "sessions_left_open"
         end,

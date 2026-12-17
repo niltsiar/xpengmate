@@ -468,7 +468,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert attrs_map["data-tooltip"] == "Software Update available (2019.8.5)"
 
       assert attrs_map["href"] ==
-               "https://www.notateslaapp.com/software-updates/version/2019.8.5/release-notes"
+               "https://xpeng.guru/releasenote/"
     end
 
     defp software_update_icon(conn, software_update) do
@@ -517,7 +517,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert attrs_map["data-tooltip"] == "Downloading 42%"
 
       assert attrs_map["href"] ==
-               "https://www.notateslaapp.com/software-updates/version/2019.8.5/release-notes"
+               "https://xpeng.guru/releasenote/"
 
       assert attrs_map["target"] == "_blank"
       assert attrs_map["rel"] == "noopener noreferrer"
@@ -540,7 +540,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert attrs_map["data-tooltip"] == "Installing 25%"
 
       assert attrs_map["href"] ==
-               "https://www.notateslaapp.com/software-updates/version/2019.8.5/release-notes"
+               "https://xpeng.guru/releasenote/"
 
       assert {"span", [{"class", "mdi mdi-gift-outline"}, {"style", "color: #4caf50;"}], _} =
                inner
@@ -563,7 +563,7 @@ defmodule TeslaMateWeb.CarLive.SummaryTest do
       assert attrs_map["data-tooltip"] == "Software Update available (2026.20.6.1)"
 
       assert attrs_map["href"] ==
-               "https://www.notateslaapp.com/software-updates/version/2026.20.6.1/release-notes"
+               "https://xpeng.guru/releasenote/"
 
       assert {"span", [{"class", "mdi mdi-gift-outline"}, {"style", "color: #e8a33d;"}], _} =
                inner
