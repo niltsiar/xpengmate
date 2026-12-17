@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.5.17] - 2026-12-17
 
 The web app, the dashboards and the Home Assistant discovery name XpengMate and its engine, not Tesla or TeslaMate.
 
