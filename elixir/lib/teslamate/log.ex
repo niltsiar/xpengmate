@@ -717,6 +717,32 @@ defmodule TeslaMate.Log do
     |> Repo.insert()
   end
 
+  # The car's latest charging process with its last charge, if it is open, or
+  # nil. One without any charge is left out: nothing dates its end.
+  def get_open_charging_process(%Car{id: car_id}) do
+    latest =
+      from(c in ChargingProcess,
+        where: c.car_id == ^car_id,
+        order_by: [desc: c.start_date, desc: c.id],
+        limit: 1,
+        preload: [:address, :geofence, :position]
+      )
+      |> Repo.one()
+
+    with %ChargingProcess{end_date: nil, id: id} = cproc <- latest,
+         %Charge{} = last_charge <-
+           from(c in Charge,
+             where: c.charging_process_id == ^id,
+             order_by: [desc: c.date, desc: c.id],
+             limit: 1
+           )
+           |> Repo.one() do
+      {cproc, last_charge}
+    else
+      _ -> nil
+    end
+  end
+
   def complete_charging_process(%ChargingProcess{} = charging_process) do
     charging_process = Repo.preload(charging_process, [{:car, :settings}, :geofence])
     settings = Settings.get_global_settings!()

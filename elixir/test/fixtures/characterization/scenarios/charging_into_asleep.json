@@ -7,7 +7,7 @@
     "vid": 1000,
     "vin": "5YJ3E1EA1KF000001"
   },
-  "description": "Conversion of 'transitions into asleep state' (streaming enabled): the vehicle disappears mid-charge and reports asleep. The charging process is completed and the state machine transitions to asleep.",
+  "description": "Conversion of 'transitions into asleep state' (streaming enabled): the vehicle disappears mid-charge and reports asleep. The charging process stays open and the state machine transitions to asleep.",
   "events": [
     {
       "vehicle": {

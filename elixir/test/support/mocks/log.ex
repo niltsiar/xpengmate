@@ -51,6 +51,10 @@ defmodule LogMock do
     GenServer.call(name, {:start_charging_process, car, position_attrs, start_date, opts})
   end
 
+  def get_open_charging_process(name, car) do
+    GenServer.call(name, {:get_open_charging_process, car})
+  end
+
   def complete_charging_process(name, cproc) do
     GenServer.call(name, {:complete_charging_process, cproc})
   end
@@ -152,6 +156,8 @@ defmodule LogMock do
         geofence: nil
       }}, state}
   end
+
+  def handle_call({:get_open_charging_process, _car}, _from, state), do: {:reply, nil, state}
 
   def handle_call(
         {:complete_charging_process, %ChargingProcess{} = cproc} = action,

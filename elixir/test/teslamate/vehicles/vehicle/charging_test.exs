@@ -289,7 +289,7 @@ defmodule TeslaMate.Vehicles.Vehicle.ChargingTest do
   end
 
   @tag :capture_log
-  test "transitions into asleep state", %{test: name} do
+  test "transitions into asleep state and leaves the charging process open", %{test: name} do
     now_ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
 
     events = [
@@ -324,11 +324,26 @@ defmodule TeslaMate.Vehicles.Vehicle.ChargingTest do
     assert_receive {:pubsub, {:broadcast, _, _, %Summary{state: :charging}}}
     assert_receive {:insert_charge, ^cproc, %{date: _, charge_energy_added: 0.2}}
     assert_receive {:pubsub, {:broadcast, _, _, %Summary{state: :charging}}}
-    assert_receive {:complete_charging_process, ^cproc}
     assert_receive {:start_state, ^car, :asleep, [date: _]}
     assert_receive {:pubsub, {:broadcast, _, _, %Summary{state: :asleep}}}
 
     refute_receive _
+  end
+
+  @tag :capture_log
+  test "completes the charging process on an asleep state in import mode", %{test: name} do
+    now_ts = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
+
+    events = [
+      {:ok, online_event(now_ts)},
+      {:ok, charging_event(now_ts + 1, "Charging", 0.1)},
+      {:ok, dated_event("asleep", now_ts + 2)},
+      {:error, :import_complete}
+    ]
+
+    :ok = start_vehicle(name, events, import?: true)
+
+    assert_receive {:complete_charging_process, %ChargingProcess{}}
   end
 
   test "leaves the address blank if the lookup fails", %{test: name} do

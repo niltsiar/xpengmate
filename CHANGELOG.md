@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Improvements and bug fixes
+
+- fix: a restart in the middle of a charge no longer splits it. The app continues the open charge when the car still charges at the same place, its session energy has not dropped and at most an hour has passed since the last sample. Otherwise it closes the charge with its last sample
+- fix: a charge no longer ends when the car is reported asleep in the middle of it, or when the engine has no charging state after its own restart. It stays open until the car reports again, or until an hour has passed since the last sample
+
 ## [4.5.17] - 2026-12-17
 
 The web app, the dashboards and the Home Assistant discovery name XpengMate and its engine, not Tesla or TeslaMate.
