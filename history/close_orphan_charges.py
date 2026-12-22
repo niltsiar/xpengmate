@@ -1,9 +1,9 @@
-"""Close charging processes that a restart left open.
+"""Close charging processes that the app left open for good.
 
-The app keeps the open charging process of a car in memory, and only
-``complete_charging_process`` sets ``end_date``. A restart in the middle of a
-charge therefore leaves ``end_date`` NULL for good, and the app opens a new
-process when the car reports again.
+Only ``complete_charging_process`` of the app sets ``end_date``, and after a
+restart the app looks only at the latest charging process of the car, and only
+when it has charge samples. Any other open process keeps ``end_date`` NULL for
+good.
 
 An open process is an orphan when the same car has a later charging process or
 a later drive: the app holds at most one open process per car, so the live one

@@ -58,6 +58,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
               # DB records for active vehicle states (previously embedded in state tuples)
               current_drive: nil,
               current_charging_process: nil,
+              # The database may hold an open charging process that is not the
+              # current one: unknown at the start, looked up until none is left.
+              charge_left_open?: true,
               current_update: nil,
               # Sub-state while :driving: :available | {:unavailable, n} | {:offline, last_vehicle}.
               # nil whenever the vehicle is not in the :driving state (see reset_activity/1).
@@ -75,6 +78,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
   @asleep_interval 30
 
   @drive_timeout_min 15
+
+  # The longest gap between two charges of one charging process. An open one
+  # whose last charge is older has ended.
+  @charge_gap_max_min 60
 
   @models_with_prefix ~w(S X 3 Y)
 
@@ -1186,8 +1193,12 @@ defmodule TeslaMate.Vehicles.Vehicle do
       ) do
     Logger.warning("Vehicle went asleep while charging (?)", car_id: data.car.id)
 
-    {:ok, _} = call(data.deps.log, :complete_charging_process, [cproc])
-    Logger.info("Charging / Aborted", car_id: data.car.id)
+    # Live, the charging process stays open: a later poll continues or completes
+    # it. An import completes it, as it never looks for an open one.
+    if data.import? do
+      {:ok, _} = call(data.deps.log, :complete_charging_process, [cproc])
+      Logger.info("Charging / Aborted", car_id: data.car.id)
+    end
 
     {:next_state, :start, reset_activity(data), {:next_event, :internal, event}}
   end
@@ -1211,6 +1222,12 @@ defmodule TeslaMate.Vehicles.Vehicle do
           |> determince_interval()
 
         {:next_state, :charging, data, [broadcast_summary(), schedule_fetch(interval, data)]}
+
+      # The engine has no charge data yet, as after its restart: the charging
+      # process stays open for a later poll to continue or complete it.
+      %Vehicle{charge_state: %Charge{charging_state: nil}} when not data.import? ->
+        {:next_state, :start, reset_activity(data),
+         {:next_event, :internal, {:update, {:online, vehicle}}}}
 
       # The poll that ends the charging process is stored from :start: as the
       # first position of a drive it starts, or as a position of its own.
@@ -1499,11 +1516,15 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(:internal, {:update, {state, _}}, {state, @asleep_interval}, data)
       when state in [:asleep, :offline] do
-    {:keep_state_and_data, [schedule_fetch(asleep_interval(), data), broadcast_summary()]}
+    data = complete_expired_charging_process(data)
+
+    {:keep_state, data, [schedule_fetch(asleep_interval(), data), broadcast_summary()]}
   end
 
   def handle_event(:internal, {:update, {state, _}}, {state, interval}, data)
       when state in [:asleep, :offline] do
+    data = complete_expired_charging_process(data)
+
     {:next_state, {state, min(interval * 2, asleep_interval())}, data,
      schedule_fetch(interval, data)}
   end
@@ -1899,6 +1920,87 @@ defmodule TeslaMate.Vehicles.Vehicle do
     end
   end
 
+  # Continues the open charging process of the car if the poll belongs to the
+  # same charge. Otherwise completes it, if there is one, and returns nil.
+  # Returns :undecided while the car has not sent the session energy that
+  # tells the two apart; such a poll cannot be stored as a charge either.
+  defp resume_charging_process(%Vehicle{} = vehicle, %Data{} = data) do
+    with {cproc, last_charge} <- open_charging_process(data) do
+      cond do
+        not same_charge?(cproc, last_charge, vehicle) ->
+          complete_open_charging_process(cproc, data)
+          nil
+
+        is_nil(vehicle.charge_state.charge_energy_added) ->
+          :undecided
+
+        true ->
+          Logger.info("Charging / Resumed", car_id: data.car.id)
+
+          {:ok, _pos} =
+            call(data.deps.log, :insert_position, [data.car, create_position(vehicle, data)])
+
+          :ok = insert_charge(cproc, vehicle, data)
+
+          cproc
+      end
+    end
+  end
+
+  # A poll that shows neither a finished charge nor an unplugged cable leaves
+  # the charging process open while it can still go on: right after a start the
+  # charging state can be missing, or be "Stopped" in the middle of a charge.
+  defp complete_ended_charging_process(%Vehicle{charge_state: charge_state} = vehicle, data) do
+    complete_open_charging_process_if(data, fn cproc, last_charge ->
+      charge_state.charging_state in ["Complete", "Disconnected"] or
+        not same_charge?(cproc, last_charge, vehicle)
+    end)
+  end
+
+  defp complete_expired_charging_process(%Data{} = data) do
+    complete_open_charging_process_if(data, fn _cproc, last_charge ->
+      not within_charge_gap?(data.deps.clock.utc_now(), last_charge)
+    end)
+  end
+
+  defp complete_open_charging_process_if(%Data{} = data, ended?) do
+    with {cproc, last_charge} <- open_charging_process(data),
+         true <- ended?.(cproc, last_charge) do
+      complete_open_charging_process(cproc, data)
+      %Data{data | charge_left_open?: false}
+    else
+      nil -> %Data{data | charge_left_open?: false}
+      false -> data
+    end
+  end
+
+  defp open_charging_process(%Data{import?: true}), do: nil
+  defp open_charging_process(%Data{charge_left_open?: false}), do: nil
+
+  defp open_charging_process(%Data{} = data),
+    do: call(data.deps.log, :get_open_charging_process, [data.car])
+
+  defp complete_open_charging_process(cproc, %Data{} = data) do
+    {:ok, %Log.ChargingProcess{}} = call(data.deps.log, :complete_charging_process, [cproc])
+    Logger.info("Charging / Closed the open charging process", car_id: data.car.id)
+  end
+
+  # The car stands where the charge started, and its session energy, which a
+  # new session starts at 0, has not dropped, within the 0.01 kWh the database
+  # rounds it to. A value the car did not send does not decide.
+  defp same_charge?(%Log.ChargingProcess{position: position}, last_charge, %Vehicle{} = vehicle) do
+    odometer = Convert.miles_to_km(vehicle.vehicle_state.odometer, 6)
+    energy_added = vehicle.charge_state.charge_energy_added
+    last_energy_added = Decimal.to_float(last_charge.charge_energy_added)
+
+    within_charge_gap?(charge_date(vehicle), last_charge) and
+      (nil in [odometer, position.odometer] or abs(odometer - position.odometer) < 0.1) and
+      (is_nil(energy_added) or energy_added >= last_energy_added - 0.01)
+  end
+
+  defp within_charge_gap?(date, %Log.Charge{date: last_date}),
+    do: abs(DateTime.diff(date, last_date)) <= @charge_gap_max_min * 60
+
   # Opens the charging process with its first charge, the charge state of the
   # vehicle, inside the caller's transaction. It is dated with that charge, as
   # Log.complete_charging_process/1 dates it from its charges, not with the
@@ -2032,8 +2134,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       {:error, :unlocked} ->
         if suspend? and not service_mode?, do: Logger.warning("Unlocked ...", car_id: car.id)
 
-        {:keep_state_and_data,
-         [broadcast_summary(), schedule_fetch(default_interval() * i, data)]}
+        {:keep_state, data, [broadcast_summary(), schedule_fetch(default_interval() * i, data)]}
 
       :ok ->
         if suspend? do
@@ -2044,7 +2145,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
           case current_state do
             {:suspended, _} ->
-              {:keep_state_and_data, events}
+              {:keep_state, data, events}
 
             _ ->
               Logger.info("Suspending logging", car_id: car.id)
@@ -2053,8 +2154,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
                %Data{data | last_state_change: state_change_date(vehicle, data)}, events}
           end
         else
-          {:keep_state_and_data,
-           [broadcast_summary(), schedule_fetch(default_interval() * i, data)]}
+          {:keep_state, data, [broadcast_summary(), schedule_fetch(default_interval() * i, data)]}
         end
     end
   end
@@ -2176,31 +2276,48 @@ defmodule TeslaMate.Vehicles.Vehicle do
          ]}
 
       :charging ->
-        position = stored_position || create_position(vehicle, data)
-        address_id = find_address_id(position, data)
+        case resume_charging_process(vehicle, data) do
+          :undecided ->
+            {:next_state, :online, data, [broadcast_summary(), schedule_fetch(5, data)]}
 
-        {:ok, cproc} =
-          Repo.transaction(fn -> start_charging_process(position, address_id, vehicle, data) end)
+          %Log.ChargingProcess{} = cproc ->
+            enter_charging(cproc, vehicle, data)
 
-        ["Charging", "SOC: #{vehicle.charge_state.battery_level}%", geofence_name(cproc.geofence)]
-        |> Enum.reject(&is_nil/1)
-        |> Enum.join(" / ")
-        |> Logger.info(car_id: data.car.id)
+          nil ->
+            position = stored_position || create_position(vehicle, data)
+            address_id = find_address_id(position, data)
 
-        :ok = disconnect_stream(data)
+            {:ok, cproc} =
+              Repo.transaction(fn ->
+                start_charging_process(position, address_id, vehicle, data)
+              end)
 
-        {:next_state, :charging,
-         %Data{
-           data
-           | last_state_change: state_change_date(vehicle, data),
-             last_used: data.deps.clock.utc_now(),
-             stream_pid: nil,
-             current_charging_process: cproc
-         }, [broadcast_summary(), schedule_fetch(5, data), schedule_position_storing(data)]}
+            enter_charging(cproc, vehicle, data)
+        end
 
       nil ->
+        data = complete_ended_charging_process(vehicle, data)
         try_to_suspend(vehicle, state, data)
     end
+  end
+
+  defp enter_charging(%Log.ChargingProcess{} = cproc, %Vehicle{} = vehicle, %Data{} = data) do
+    ["Charging", "SOC: #{vehicle.charge_state.battery_level}%", geofence_name(cproc.geofence)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" / ")
+    |> Logger.info(car_id: data.car.id)
+
+    :ok = disconnect_stream(data)
+
+    {:next_state, :charging,
+     %Data{
+       data
+       | last_state_change: state_change_date(vehicle, data),
+         last_used: data.deps.clock.utc_now(),
+         stream_pid: nil,
+         current_charging_process: cproc,
+         charge_left_open?: false
+     }, [broadcast_summary(), schedule_fetch(5, data), schedule_position_storing(data)]}
   end
 
   # Starts the online state with the poll. :online handles its event next.
@@ -2285,6 +2402,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp start_drive(source, %DateTime{} = date, %Data{car: car, deps: deps} = data) do
+    data = complete_open_charging_process_if(data, fn _cproc, _last_charge -> true end)
     data = %Data{data | polls_since_stream_position: 0}
     position = create_drive_position(source, data)
 
@@ -2341,6 +2459,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       data
       | current_drive: nil,
         current_charging_process: nil,
+        charge_left_open?: data.charge_left_open? or data.current_charging_process != nil,
         current_update: nil,
         driving_status: nil,
         polls_since_stream_position: 0,
