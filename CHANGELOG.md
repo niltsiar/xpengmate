@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [4.5.18] - 2026-12-22
 
 ### Improvements and bug fixes
 
