@@ -173,7 +173,6 @@ defmodule TeslaMate.XpengMate.Client do
         :get -> Tesla.get(client, url)
         :post -> Tesla.post(client, url, body || %{})
         :put -> Tesla.put(client, url, body || %{})
-        :delete -> Tesla.delete(client, url)
       end
 
     case result do
