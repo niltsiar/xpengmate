@@ -24,6 +24,7 @@ services:
       - MQTT_HOST=mosquitto
       - TZ=${TZ:-Australia/Sydney}
       - VIRTUAL_HOST=${VIRTUAL_HOST:-localhost}
+      - NOMINATIM_API_HOST=${NOMINATIM_API_HOST:-}
       - TOKEN=${XPENG_PROVIDER_TOKEN:?set XPENG_PROVIDER_TOKEN in .env}
       # The in-app Settings page talks to these two internal services.
       - XPENGMATE_ADMIN_TOKEN=${XPENG_PROVIDER_TOKEN:?set XPENG_PROVIDER_TOKEN in .env}
@@ -157,6 +158,7 @@ services:
       - HISTORY_EXPORT_LOG=/data/exports.log
       - HISTORY_EXPORT_LAST_RUN=/data/export_last_run.json
       - HISTORY_EXPORT_DIR=/data/exports/uploaded
+      - NOMINATIM_API_HOST=${NOMINATIM_API_HOST:-}
       # Home Assistant long-term statistics: historical outside temperature.
       - XPENG_HA_URL=${XPENG_HA_URL:-}
       - XPENG_HA_TOKEN=${XPENG_HA_TOKEN:-}
