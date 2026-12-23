@@ -32,10 +32,9 @@ defmodule TeslaMateWeb.Endpoint do
   plug Plug.Logger
 
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
-    pass: ["*/*"],
     # XPENG data exports are tens of MB each and several are uploaded at once.
-    length: 512_000_000,
+    parsers: [:urlencoded, {:multipart, length: 1_000_000, file_length: 512_000_000}, :json],
+    pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
   plug Plug.MethodOverride
