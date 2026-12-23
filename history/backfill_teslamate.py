@@ -65,7 +65,7 @@ _GEOFENCE_EDGES = (
 
 
 def nominatim_host() -> str:
-    """The Nominatim server, by the rule of the app: ``NOMINATIM_API_HOST``, or the public one."""
+    """``NOMINATIM_API_HOST``, or the public server when it is unset or empty."""
     return os.environ.get("NOMINATIM_API_HOST", "").strip().rstrip("/") or DEFAULT_NOMINATIM_HOST
 
 
