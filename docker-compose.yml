@@ -134,7 +134,7 @@ services:
 
   # Renders panels and dashboards to PNG for "Export as image". Internal only.
   renderer:
-    image: grafana/grafana-image-renderer:v5.12.11
+    image: grafana/grafana-image-renderer:v5.12.15
     restart: always
     environment:
       - AUTH_TOKEN=${GRAFANA_RENDERER_TOKEN:?set GRAFANA_RENDERER_TOKEN in .env}
