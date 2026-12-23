@@ -7,10 +7,33 @@
 }:
 let
   teslamate = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  grafanaPostgresqlDatasource =
+    self.packages.${pkgs.stdenv.hostPlatform.system}.grafana-postgresql-datasource;
   cfg = config.services.teslamate;
+  # PostgreSQL runs on this host and the role matches the OS user teslamate:
+  # connect via the local socket with peer authentication, without a password.
+  useSocket = cfg.postgres.enable_server && cfg.postgres.user == "teslamate";
+  # libpq connection string for the backup and maintenance scripts, each value
+  # quoted for libpq. Over TCP, psql asks for the password itself.
+  databaseConn = lib.concatStringsSep " " (
+    lib.mapAttrsToList (key: value: "${key}='${lib.escape [ "\\" "'" ] (toString value)}'") {
+      host = if useSocket then "/run/postgresql" else cfg.postgres.host;
+      inherit (cfg.postgres) port user;
+      dbname = cfg.postgres.database;
+    }
+  );
+  # psql and pg_dump for the scripts. With the local server they come from its
+  # own package, so client and server share the major version. NixOS defines
+  # services.postgresql.package only while the server is enabled.
+  postgresqlClient =
+    if cfg.postgres.enable_server then
+      config.services.postgresql.package
+    else if cfg.postgres.package != null then
+      cfg.postgres.package
+    else
+      pkgs.postgresql;
 
   inherit (lib)
-    mkPackageOption
     mkEnableOption
     mkOption
     types
@@ -18,6 +41,7 @@ let
     mkMerge
     getExe
     literalExpression
+    versionAtLeast
     ;
 in
 {
@@ -86,9 +110,24 @@ in
         '';
       };
 
-      package = mkPackageOption pkgs "postgresql_17" {
-        extraDescription = ''
-          The postgresql package to use.
+      package = mkOption {
+        type = types.nullOr types.package;
+        # The NixOS data directory depends on the PostgreSQL major version, so
+        # a new default would start existing installations on an empty
+        # cluster. Installations before 26.11 keep this module's fixed
+        # default, 17; from 26.11 on, NixOS's own `system.stateVersion`
+        # default of `services.postgresql.package` applies.
+        default = if lib.versionOlder config.system.stateVersion "26.11" then pkgs.postgresql_17 else null;
+        defaultText = literalExpression ''
+          if lib.versionOlder config.system.stateVersion "26.11" then pkgs.postgresql_17 else null
+        '';
+        description = ''
+          The postgresql package to use. `null` uses the NixOS default of
+          `services.postgresql.package`, which depends on `system.stateVersion`.
+
+          Without `enable_server`, it only provides `psql` and `pg_dump` for the
+          backup and maintenance scripts: choose at least the major version of
+          the database server. `null` then uses `pkgs.postgresql`.
         '';
       };
 
@@ -241,7 +280,7 @@ in
           # using peer authentication instead of TCP with a password. This only
           # works for the default role name, since the socket branch in
           # runtime.exs authenticates as the systemd unit's OS user (teslamate).
-          (mkIf (cfg.postgres.enable_server && cfg.postgres.user == "teslamate") {
+          (mkIf useSocket {
             DATABASE_SOCKET_DIR = "/run/postgresql";
           })
           (mkIf cfg.mqtt.enable {
@@ -258,13 +297,9 @@ in
 
       # idiomatic backup and restore and maintenance scripts
       environment.systemPackages = with pkgs; [
-        (callPackage ./backup_and_restore.nix {
-          databaseUser = cfg.postgres.user;
-          databaseName = cfg.postgres.database;
-        })
+        (callPackage ./backup_and_restore.nix { inherit databaseConn postgresqlClient; })
         (callPackage ./maintenance.nix {
-          databaseUser = cfg.postgres.user;
-          databaseName = cfg.postgres.database;
+          inherit databaseConn postgresqlClient;
           environmentFilePath = cfg.secretsFile;
           getExe = getExe;
           teslamate = teslamate;
@@ -276,23 +311,24 @@ in
         {
           # Mirror TeslaMate's runtime requirement (see
           # elixir/lib/teslamate/database_check.ex): >= 16.7 for 16.x, >= 17.3 for
-          # 17.x, or >= 18. Newer majors only produce a runtime warning there,
-          # so they are allowed here as well. This also covers the psql
-          # \getenv used in postStart, which needs PostgreSQL >= 14.
+          # 17.x, >= 18.0 for 18.x, or >= 19. Newer majors only produce a runtime
+          # warning there, so they are allowed here as well. This also covers the
+          # psql \getenv used in postStart, which needs PostgreSQL >= 14.
           assertion =
             let
-              v = cfg.postgres.package.version;
+              v = config.services.postgresql.package.version;
             in
-            lib.versionAtLeast v "18"
+            lib.versionAtLeast v "19"
+            || (lib.versionAtLeast v "18" && lib.versionOlder v "19")
             || (lib.versionAtLeast v "17.3" && lib.versionOlder v "18")
             || (lib.versionAtLeast v "16.7" && lib.versionOlder v "17");
-          message = "services.teslamate.postgres.package (${cfg.postgres.package.version}) is not supported by TeslaMate: required is PostgreSQL >= 16.7 (16.x), >= 17.3 (17.x), or >= 18 (see elixir/lib/teslamate/database_check.ex).";
+          message = "services.postgresql.package (${config.services.postgresql.package.version}) is not supported by TeslaMate: required is PostgreSQL >= 16.7 (16.x), >= 17.3 (17.x), >= 18 (18.x), or >= 19 (see elixir/lib/teslamate/database_check.ex). Choose a supported version with services.teslamate.postgres.package or services.postgresql.package.";
         }
       ];
 
       services.postgresql = {
         enable = true;
-        inherit (cfg.postgres) package;
+        package = mkIf (cfg.postgres.package != null) cfg.postgres.package;
 
         settings = {
           inherit (cfg.postgres) port;
@@ -391,18 +427,25 @@ in
           "auth.anonymous".enabled = false;
           "auth.basic".enabled = false;
           analytics.reporting_enabled = false;
-          # The NixOS module disables the Grafana and plugin update checks by
-          # default -- except the plugin check when declarativePlugins is unset.
-          # Plugins only ever change through nixpkgs here, so the 10-minute check
-          # is pure log noise and an unnecessary call to grafana.com.
+          # Grafana never installs or checks plugins on grafana.com at runtime.
+          # The NixOS module of nixpkgs 26.11 disables both whenever
+          # declarativePlugins is set, but this module runs on the nixpkgs of
+          # its users and sets declarativePlugins only for Grafana 13.2 or
+          # later, so it disables them itself.
           analytics.check_for_plugin_updates = false;
+          plugins.preinstall_disabled = true;
           dashboards.default_home_dashboard_path = mkIf cfg.grafana.setDefaultDashboard "${
             pkgs.lib.sources.sourceFilesBySuffices ../grafana/dashboards/internal [ ".json" ]
           }/home.json";
           date_formats.use_browser_locale = true;
-          plugins.preinstall_disabled = true;
           unified_alerting.enabled = false;
         };
+        # The dashboards query PostgreSQL through this plugin, which Grafana no
+        # longer bundles since 13.2. An older Grafana uses its bundled one,
+        # and declarativePlugins stays unset as before.
+        declarativePlugins = mkIf (versionAtLeast config.services.grafana.package.version "13.2") [
+          grafanaPostgresqlDatasource
+        ];
         provision = {
           enable = true;
           datasources.settings.datasources = [

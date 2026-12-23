@@ -113,17 +113,17 @@ msgstr "uykuya dalıyor"
 msgid "unavailable"
 msgstr "mevcut değil"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:364
+#: lib/teslamate_web/live/settings_live/index.html.heex:392
 #, elixir-autogen, elixir-format
 msgid "Length"
 msgstr "Uzunluk"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:379
+#: lib/teslamate_web/live/settings_live/index.html.heex:407
 #, elixir-autogen, elixir-format
 msgid "Temperature"
 msgstr "Sıcaklık"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:361
+#: lib/teslamate_web/live/settings_live/index.html.heex:389
 #, elixir-autogen, elixir-format
 msgid "Units"
 msgstr "Birimler"
@@ -267,22 +267,22 @@ msgstr "Menzil (hesaplanan)"
 msgid "Charger Power"
 msgstr "Şarj Cihazı Gücü"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:275
+#: lib/teslamate_web/live/settings_live/index.html.heex:303
 #, elixir-autogen, elixir-format
 msgid "Preferred Range"
 msgstr "Tercih Edilen Menzil"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:271
+#: lib/teslamate_web/live/settings_live/index.html.heex:299
 #, elixir-autogen, elixir-format
 msgid "Range"
 msgstr "Menzil"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:283
+#: lib/teslamate_web/live/settings_live/index.html.heex:311
 #, elixir-autogen, elixir-format
 msgid "ideal"
 msgstr "ideal"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:284
+#: lib/teslamate_web/live/settings_live/index.html.heex:312
 #, elixir-autogen, elixir-format
 msgid "rated"
 msgstr "hesaplanan"
@@ -292,7 +292,7 @@ msgstr "hesaplanan"
 msgid "Range (ideal)"
 msgstr "Menzil (ideal)"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:274
+#: lib/teslamate_web/live/settings_live/index.html.heex:302
 #, elixir-autogen, elixir-format
 msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
 msgstr "Aracın kalan menzil tahmini Wh/km cinsinden belirlenmiş sabit bir enerji tüketimine göre temel alınmıştır. Hesaplanan menzil, düzenleyici kurumların ilgili piyasalarda bu araç için yaptığı testlere göre temel alınırken Wh/km çarpanı üretici tarafından belirlenir ve ülkeye özgü değildir."
@@ -323,7 +323,7 @@ msgid "Outside Temperature"
 msgstr "Dış Ortam Sıcaklığı"
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:484
-#: lib/teslamate_web/live/settings_live/index.html.heex:459
+#: lib/teslamate_web/live/settings_live/index.html.heex:487
 #, elixir-autogen, elixir-format
 msgid "Version"
 msgstr "Sürüm"
@@ -343,19 +343,19 @@ msgstr "Kilit açık"
 msgid "Remaining Time"
 msgstr "Kalan Süre"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:434
+#: lib/teslamate_web/live/settings_live/index.html.heex:462
 #: lib/teslamate_web/templates/layout/root.html.heex:95
 #, elixir-autogen, elixir-format
 msgid "Dashboards"
 msgstr "Gösterge Panelleri"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:412
+#: lib/teslamate_web/live/settings_live/index.html.heex:440
 #, elixir-autogen, elixir-format
 msgid "URLs"
 msgstr "Bağlantılar"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:301
-#: lib/teslamate_web/live/settings_live/index.html.heex:415
+#: lib/teslamate_web/live/settings_live/index.html.heex:329
+#: lib/teslamate_web/live/settings_live/index.html.heex:443
 #, elixir-autogen, elixir-format
 msgid "Web App"
 msgstr "Web Uygulaması"
@@ -424,12 +424,12 @@ msgstr "Kaydedildi!"
 msgid "Fetching vehicle data ..."
 msgstr "Araç verisi alınıyor..."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:316
+#: lib/teslamate_web/live/settings_live/index.html.heex:344
 #, elixir-autogen, elixir-format
 msgid "Addresses"
 msgstr "Adresler"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:297
+#: lib/teslamate_web/live/settings_live/index.html.heex:325
 #, elixir-autogen, elixir-format
 msgid "Language"
 msgstr "Dil"
@@ -452,12 +452,12 @@ msgstr[0] "%{count} dosya bulundu"
 msgstr[1] "%{count} dosya bulundu"
 
 #: lib/teslamate_web/live/import_live/index.ex:38
-#: lib/teslamate_web/live/import_live/index.html.heex:150
+#: lib/teslamate_web/live/import_live/index.html.heex:165
 #, elixir-autogen, elixir-format
 msgid "Import"
 msgstr "İçe Aktar"
 
-#: lib/teslamate_web/live/import_live/index.html.heex:128
+#: lib/teslamate_web/live/import_live/index.html.heex:143
 #, elixir-autogen, elixir-format
 msgid "Time zone"
 msgstr "Saat dilimi"
@@ -478,7 +478,7 @@ msgstr "Şarj Tutarı"
 msgid "Free Supercharging"
 msgstr "Bedava Supercharging"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:179
+#: lib/teslamate_web/live/settings_live/index.html.heex:207
 #, elixir-autogen, elixir-format
 msgid "General Settings"
 msgstr "Genel Ayarlar"
@@ -536,17 +536,17 @@ msgstr "Mesafe"
 msgid "Streaming API"
 msgstr "Streaming API"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:484
+#: lib/teslamate_web/live/settings_live/index.html.heex:512
 #, elixir-autogen, elixir-format
 msgid "Documentation"
 msgstr "Dokümantasyon"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:474
+#: lib/teslamate_web/live/settings_live/index.html.heex:502
 #, elixir-autogen, elixir-format
 msgid "GitHub"
 msgstr "GitHub"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:469
+#: lib/teslamate_web/live/settings_live/index.html.heex:497
 #: lib/teslamate_web/templates/layout/root.html.heex:190
 #, elixir-autogen, elixir-format
 msgid "Update available"
@@ -573,7 +573,7 @@ msgstr "Dakika Başına"
 msgid "Software Update available (%{version})"
 msgstr "Yazılım Güncellemesi mevcut (%{version})"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:502
+#: lib/teslamate_web/live/settings_live/index.html.heex:530
 #, elixir-autogen, elixir-format
 msgid "Sign out"
 msgstr "Oturumu kapat"
@@ -628,7 +628,7 @@ msgstr "Mevcut oturum için otomatik olarak oluşturulan şifreleme anahtarını
 msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
 msgstr "<strong>API token'larınızın güvenli bir şekilde saklanması</strong> için XpengMate'e <code>ENCRYPTION_KEY</code> ortam değişkeni aracılığıyla bir şifreleme anahtarı verilmelidir. Aksi takdirde <strong>her yeniden başlatmadan sonra oturum açmak gerekir</strong>."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:394
+#: lib/teslamate_web/live/settings_live/index.html.heex:422
 #, elixir-autogen, elixir-format
 msgid "Tire Pressure"
 msgstr "Lastik Basıncı"
@@ -678,27 +678,27 @@ msgstr "Sentry-modu kaydediyor"
 msgid "View car location on Google Maps"
 msgstr "Aracın konumunu Google Haritalar'da görüntüle"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:339
+#: lib/teslamate_web/live/settings_live/index.html.heex:367
 #, elixir-autogen, elixir-format
 msgid "Appearance"
 msgstr "Görünüm"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:348
+#: lib/teslamate_web/live/settings_live/index.html.heex:376
 #, elixir-autogen, elixir-format
 msgid "Dark"
 msgstr "Koyu"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:347
+#: lib/teslamate_web/live/settings_live/index.html.heex:375
 #, elixir-autogen, elixir-format
 msgid "Follow System"
 msgstr "Sistem Varsayılanı"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:346
+#: lib/teslamate_web/live/settings_live/index.html.heex:374
 #, elixir-autogen, elixir-format
 msgid "Light"
 msgstr "Açık"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:336
+#: lib/teslamate_web/live/settings_live/index.html.heex:364
 #, elixir-autogen, elixir-format
 msgid "Theme"
 msgstr "Tema"
@@ -739,12 +739,13 @@ msgstr "%{fields} için geçersiz değerler"
 msgid "row could not be parsed"
 msgstr "satır ayrıştırılamadı"
 
-#: lib/teslamate_web/live/import_live/index.html.heex:94
+#: lib/teslamate_web/live/import_live/index.html.heex:109
 #, elixir-autogen, elixir-format
 msgid "Skipped rows were not imported. Nearby drive or charge summaries may be incomplete."
 msgstr "Atlanan satırlar içe aktarılmadı. Bu satırlara yakın sürüş veya şarj özetleri eksik olabilir."
 
-#: lib/teslamate_web/live/import_live/index.html.heex:106
+#: lib/teslamate_web/live/import_live/index.html.heex:85
+#: lib/teslamate_web/live/import_live/index.html.heex:121
 #, elixir-autogen, elixir-format
 msgid "%{file}, row %{row}: %{reason}"
 msgstr "%{file}, satır %{row}: %{reason}"
@@ -779,20 +780,15 @@ msgstr "var olmayan yerel saat"
 msgid "After a restart, unchanged completed files are skipped. The file active during a crash starts again from its beginning and may replay rows already stored; row-exact crash resume is not provided."
 msgstr "Yeniden başlatmadan sonra değişmemiş ve tamamlanmış dosyalar atlanır. Çökme sırasında işlenmekte olan dosya baştan başlar ve önceden kaydedilmiş satırları yeniden işleyebilir; çökmeden sonra tam olarak kalınan satırdan devam edilmez."
 
-#: lib/teslamate_web/live/import_live/index.html.heex:99
+#: lib/teslamate_web/live/import_live/index.html.heex:114
 #, elixir-autogen, elixir-format
 msgid "Rejected-row details are stored without source values so this report survives an interrupted import."
 msgstr "Reddedilen satırların ayrıntıları, bu raporun yarıda kalan bir içe aktarmadan sonra da korunabilmesi için kaynak değerleri olmadan saklanır."
 
-#: lib/teslamate_web/live/import_live/index.html.heex:174
+#: lib/teslamate_web/live/import_live/index.html.heex:189
 #, elixir-autogen, elixir-format
 msgid "Discard interrupted import"
 msgstr "Yarıda kalan içe aktarmadan vazgeç"
-
-#: lib/teslamate_web/live/import_live/index.html.heex:169
-#, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
-msgstr "Bu yarıda kalan içe aktarma silinsin mi? Tamamlanan dosyaların kontrol noktaları ve reddedilenler raporu artık kullanılmayacak. Zaten içe aktarılmış veriler korunur."
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -829,7 +825,7 @@ msgstr "İçe aktarma dosyaları birden fazla araca ait veri içeriyor."
 msgid "The import is no longer idle. Reload and try again."
 msgstr "İçe aktarma artık bekleme durumunda değil. Sayfayı yenileyip tekrar deneyin."
 
-#: lib/teslamate_web/live/import_live/index.html.heex:136
+#: lib/teslamate_web/live/import_live/index.html.heex:151
 #, elixir-autogen, elixir-format
 msgid "This interrupted import will resume with its saved time zone. The time zone cannot be changed while resuming this run."
 msgstr "Yarıda kalan bu içe aktarma, kaydedilmiş saat dilimiyle devam edecek. Bu içe aktarmaya devam edilirken saat dilimi değiştirilemez."
@@ -845,17 +841,17 @@ msgstr "satır farklı bir araca ait"
 msgid "VIN %{vin}"
 msgstr "VIN %{vin}"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:185
+#: lib/teslamate_web/live/settings_live/index.html.heex:213
 #, elixir-autogen, elixir-format
 msgid "Car Order"
 msgstr "Araç Sıralaması"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:216
+#: lib/teslamate_web/live/settings_live/index.html.heex:244
 #, elixir-autogen, elixir-format
 msgid "Move down"
 msgstr "Aşağı taşı"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:202
+#: lib/teslamate_web/live/settings_live/index.html.heex:230
 #, elixir-autogen, elixir-format
 msgid "Move up"
 msgstr "Yukarı taşı"
@@ -865,7 +861,7 @@ msgstr "Yukarı taşı"
 msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
 msgstr "Bilinen araçlar için veri toplama devre dışı veya motor artık bu araçları bildirmiyor."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:238
+#: lib/teslamate_web/live/settings_live/index.html.heex:266
 #, elixir-autogen, elixir-format
 msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
 msgstr "Araç listesini motordan bir kez alır ve henüz kaydedilmeyen araçlar için kaydı başlatır. Çalışan kayıtlar kesilmez."
@@ -891,7 +887,7 @@ msgid "No vehicle was found when XpengMate started. Once the engine reports your
 msgstr "XpengMate başladığında araç bulunamadı. Motor aracınızı bildirdiğinde araç listesini yeniden yükleyin."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
-#: lib/teslamate_web/live/settings_live/index.html.heex:257
+#: lib/teslamate_web/live/settings_live/index.html.heex:285
 #, elixir-autogen, elixir-format
 msgid "Reload vehicles"
 msgstr "Araçları yeniden yükle"
@@ -911,12 +907,12 @@ msgstr "Kayıt başlatılan araçlar: %{names}"
 msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
 msgstr "Araçlar alınırken API istek sınırı aşıldı. Yeniden yüklemeden önce lütfen birkaç dakika bekleyin."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:243
+#: lib/teslamate_web/live/settings_live/index.html.heex:271
 #, elixir-autogen, elixir-format
 msgid "Vehicle list"
 msgstr "Araç listesi"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:232
+#: lib/teslamate_web/live/settings_live/index.html.heex:260
 #, elixir-autogen, elixir-format
 msgid "Vehicles"
 msgstr "Araçlar"
@@ -951,12 +947,12 @@ msgstr "Oturum açılamadı, ayrıntılar için loglara bakın"
 msgid "drive or charging session could not be stored and was removed"
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:116
+#: lib/teslamate_web/live/import_live/index.html.heex:131
 #, elixir-autogen, elixir-format
 msgid "Showing the first %{count} skipped rows."
 msgstr "Atlanan ilk %{count} satır gösteriliyor."
 
-#: lib/teslamate_web/live/import_live/index.html.heex:86
+#: lib/teslamate_web/live/import_live/index.html.heex:101
 #, elixir-autogen, elixir-format
 msgid "Skipped %{count} row. Valid rows continued."
 msgid_plural "Skipped %{count} rows. Valid rows continued."
@@ -967,3 +963,13 @@ msgstr[1] "%{count} satır atlandı. Geçerli satırlar işlenmeye devam etti."
 #, elixir-autogen, elixir-format
 msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
 msgstr "İçe aktarmadaki bazı sürüşler veya şarjlar kapatılamadı, bu nedenle içe aktarma tamamlanmadı. Yeniden denemek için XpengMate'i yeniden başlatın. Bunun yerine yarıda kalan içe aktarmayı silerseniz bunlar açık kalır."
+
+#: lib/teslamate_web/live/import_live/index.html.heex:89
+#, elixir-autogen, elixir-format
+msgid "this row and all following rows were not imported because XpengMate already has data from that date on"
+msgstr ""
+
+#: lib/teslamate_web/live/import_live/index.html.heex:184
+#, elixir-autogen, elixir-format
+msgid "Discard this interrupted import? The data it already imported is kept. A new import afterwards imports only data older than the data XpengMate already has, which includes what this import stored. To continue this import instead, start it again with Import; if it stopped with an error, restart XpengMate first. To start over, for example with another time zone or replaced files, restore the backup from before the import."
+msgstr ""

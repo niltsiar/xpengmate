@@ -1,6 +1,8 @@
 use clap::Parser;
 
-use crate::{config::Config, version::VERSION};
+use teslamate_rust::config::Config;
+
+use crate::version::VERSION;
 
 #[derive(Parser)]
 // --help names each environment variable but never shows its value, as some
@@ -34,7 +36,7 @@ mod tests {
             .get_arguments()
             .filter(|arg| arg.get_env().is_some())
             .collect();
-        assert!(!variables.is_empty());
+        assert_ne!(variables, Vec::<&Arg>::new());
         assert!(variables.iter().all(|arg| arg.is_hide_env_values_set()));
     }
 }

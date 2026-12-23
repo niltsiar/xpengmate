@@ -57,7 +57,7 @@ services:
       - ALL
 
   database:
-    image: postgres:18-trixie
+    image: postgres:19-trixie
     restart: always
     environment:
       - POSTGRES_USER=${TM_DB_USER}
@@ -105,7 +105,7 @@ services:
       - mosquitto-data:/mosquitto/data
 
   proxy:
-    image: traefik:v3.6
+    image: traefik:v3.8
     restart: always
     command:
       - "--global.sendAnonymousUsage=false"

@@ -4,6 +4,8 @@ updates:
     directory: "/elixir"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "npm"
     directory: "/elixir/assets"
@@ -11,11 +13,6 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
-    ignore:
-      # ignore the path based dependencies to prevent "Dependabot couldn't fetch all your path-based dependencies"
-      - dependency-name: phoenix
-      - dependency-name: phoenix_html
-      - dependency-name: phoenix_live_view
 
   - package-ecosystem: "npm"
     directory: "/website"
@@ -28,6 +25,8 @@ updates:
     directory: "/rust"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
     groups:
       opentelemetry-rust:
         patterns:
@@ -38,11 +37,15 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "docker"
     directory: "/grafana"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: "github-actions"
     directories:
@@ -54,3 +57,5 @@ updates:
           - "*"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 7

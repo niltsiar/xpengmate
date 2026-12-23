@@ -86,7 +86,7 @@
         "textMode": "value_and_name",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -167,7 +167,7 @@
         "textMode": "value_and_name",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -276,7 +276,7 @@
         "textMode": "value_and_name",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -427,7 +427,7 @@
         "textMode": "value_and_name",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -534,7 +534,7 @@
         "textMode": "auto",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -647,9 +647,10 @@
       "options": {
         "cellHeight": "sm",
         "showHeader": true,
+        "showRowNumbers": false,
         "zebraStriping": false
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -747,9 +748,10 @@
       "options": {
         "cellHeight": "sm",
         "showHeader": true,
+        "showRowNumbers": false,
         "zebraStriping": false
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -893,9 +895,10 @@
         "cellHeight": "sm",
         "enablePagination": true,
         "showHeader": true,
+        "showRowNumbers": false,
         "zebraStriping": false
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -977,7 +980,7 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1016,7 +1019,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "<b>Shared Buffers:</b> This metric shows the amount of memory PostgreSQL uses to store frequently accessed data, like tables and indexes, to make queries faster by avoiding slow disk reads.\n\n<b>Recommended value:</b> Use about 25% of your system's total RAM (e.g., 1GB for a system with 4GB RAM). Start with a modest value and adjust based on your app's needs. Setting it too high can waste memory.\n\n<b>To change in a Postgres Docker Compose file:</b> In your docker-compose.yml, add or update the command field under the Postgres service to include the shared_buffers setting. For example:\n\n<pre>\nservices:\n  database:\n    image: postgres:18-trixie\n    command: postgres -c shared_buffers=1GB\n    ...\n</pre>\n\nAfter updating the file, run <code>docker compose down</code> and <code>docker compose up -d</code> to restart the container and apply the change.\n\nFor more details: <a href='https://www.postgresql.org/docs/18/runtime-config-resource.html#GUC-SHARED-BUFFERS' target='_blank'>PostgreSQL: Documentation: 18: 19.4. Resource Consumption</a>",
+      "description": "<b>Shared Buffers:</b> This metric shows the amount of memory PostgreSQL uses to store frequently accessed data, like tables and indexes, to make queries faster by avoiding slow disk reads.\n\n<b>Recommended value:</b> Use about 25% of your system's total RAM (e.g., 1GB for a system with 4GB RAM). Start with a modest value and adjust based on your app's needs. Setting it too high can waste memory.\n\n<b>To change in a Postgres Docker Compose file:</b> In your docker-compose.yml, add or update the command field under the Postgres service to include the shared_buffers setting. For example:\n\n<pre>\nservices:\n  database:\n    image: postgres:19-trixie\n    command: postgres -c shared_buffers=1GB\n    ...\n</pre>\n\nAfter updating the file, run <code>docker compose down</code> and <code>docker compose up -d</code> to restart the container and apply the change.\n\nFor more details: <a href='https://www.postgresql.org/docs/19/runtime-config-resource.html#GUC-SHARED-BUFFERS' target='_blank'>PostgreSQL: Documentation: 19: 19.4. Resource Consumption</a>",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1060,7 +1063,7 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1141,7 +1144,7 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1233,7 +1236,7 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1312,7 +1315,7 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1363,7 +1366,7 @@
         "content": "Check the [contribution docs](https://docs.xpengmate.org/docs/development#enable-pg_stat_statements-to-collect-query-statistics) on how to enable tracking planning and execution statistics of all SQL statements executed by a server.\n",
         "mode": "markdown"
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "title": "About pg_stat_statements (track statistics of SQL planning and execution)",
       "type": "text"
     },
@@ -1470,10 +1473,11 @@
         "cellHeight": "sm",
         "enablePagination": true,
         "showHeader": true,
+        "showRowNumbers": false,
         "sortBy": [],
         "zebraStriping": false
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {
@@ -1610,10 +1614,11 @@
         "cellHeight": "sm",
         "enablePagination": true,
         "showHeader": true,
+        "showRowNumbers": false,
         "sortBy": [],
         "zebraStriping": false
       },
-      "pluginVersion": "13.3.0",
+      "pluginVersion": "13.4.1",
       "targets": [
         {
           "datasource": {

@@ -3,13 +3,22 @@ title: NixOS install
 sidebar_label: NixOS
 ---
 
+import HomeNetwork from "./\_home-network.md";
+import SecureConnection from "./\_secure-connection.md";
+
 This document provides the necessary steps for installation of TeslaMate on [NixOS](https://nixos.org/).
 
 :::info
-This setup is recommended only if you are running TeslaMate **on your home network**, as otherwise your Tesla API tokens might be at risk.
 
-If you intend to access TeslaMate from the Internet, the recommended way is to use a secure connection (such as a VPN, Cloudflare Tunnel, Tailscale, Zero Tier and a reverse proxy for portless access like [Caddy](https://nixos.wiki/wiki/Caddy)) for secured access to your TeslaMate instance outside your home network.
-Alternatively, you can use a reverse proxy (such as Traefik or [Caddy](https://nixos.wiki/wiki/Caddy)) with appropriate hardening to secure your TeslaMate instance before exposing it to the internet.
+<HomeNetwork />
+
+By default, TeslaMate and Grafana listen on all addresses, and the module opens no firewall ports: opening port 4000 or 3000 exposes them.
+
+<SecureConnection />
+
+Alternatively, you can use a reverse proxy (such as Traefik or [Caddy](https://nixos.wiki/wiki/Caddy)) with TLS and authentication to secure your TeslaMate instance before exposing it to the internet.
+Behind a reverse proxy, set both `listenAddress` options to `"127.0.0.1"` as in the example below.
+
 :::
 
 ## Requirements
@@ -91,6 +100,8 @@ config = services.teslamate = {
     };
 }
 ```
+
+With `grafana.enable` and Grafana 13.2 or later, the module installs Grafana's PostgreSQL data source plugin through `services.grafana.declarativePlugins`. Grafana then loads plugins only from that list, so add any further plugins you need to `services.grafana.declarativePlugins` in your configuration.
 
 If you want to use the TeslaMate web interface via a reverse proxy, you can use the following snippet if you have already Caddy service running:
 
