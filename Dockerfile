@@ -48,12 +48,13 @@ COPY NOTICE LICENSE ../
 # The commit shown next to the version: a full commit hash, optionally with
 # -dirty. .git stays outside the build context, so without this argument the
 # version shows "unknown"; an invalid value fails the build. Declared this
-# late so that a new commit keeps the layers above cached.
+# late so that a new commit keeps the layers above cached. The compose
+# file passes an empty value when it is not set, so empty counts as unset.
 ARG TESLAMATE_REVISION
-RUN mix compile
+RUN [ -n "$TESLAMATE_REVISION" ] || unset TESLAMATE_REVISION; mix compile
 
 COPY elixir/config/runtime.exs config/runtime.exs
-RUN mix release --path /opt/built
+RUN [ -n "$TESLAMATE_REVISION" ] || unset TESLAMATE_REVISION; mix release --path /opt/built
 
 # Read-only here: --chmod on the final COPY would also apply to the directory
 # it creates and lock out the runtime user.

@@ -15,7 +15,7 @@ services:
       context: .
       args:
         # The commit shown next to the version; "unknown" when it is not set.
-        - TESLAMATE_REVISION
+        - TESLAMATE_REVISION=${TESLAMATE_REVISION:-}
     image: xpengmate:local
     restart: always
     environment:
