@@ -6,13 +6,25 @@ TeslaMate 4.6.0 with the energy rules of XpengMate. The section [4.6.0] below li
 
 ### Before you upgrade
 
-- A migration adds one column to `car_settings`. Before you go back to 4.5.18, nothing needs to be undone: the older version ignores the column
+- A migration adds one column to `car_settings`. Version 4.5.18 ignores it, so the database needs no change when you go back
+- Keep a copy of the `xpengmate-grafana-data` volume, and tag your images before you build: Grafana 13.4.1 migrates its own database, and the build replaces the `:local` images
 - Home Assistant names newly discovered entities after your car, for example `sensor.<car name>_state` instead of `sensor.tesla_state`. Entities that it already knows keep their IDs
 
 ### Changes to the TeslaMate release
 
 - The Efficiency Trend and Consumption by Speed panels of the Efficiency dashboard take the energy of a drive from the battery (`xpengmate_drive_kwh`), in kWh/100 km, not from the range drop
-- The settings page has no "Usable Capacity When New" field. The usable capacity stays in the history card or `XPENG_USABLE_BATTERY_KWH`, because the drive energy, the charge energy and Battery Health read it from there
+- The settings page has no "Usable Capacity When New" field. The usable capacity stays in the history card or `XPENG_USABLE_BATTERY_KWH`, because the drive energy, the charge energy and Battery Health read it from there. The introduction of [4.6.0] below does not apply here
+- The history service looks up addresses on `NOMINATIM_API_HOST` too, and `docker-compose.yml` passes the variable to both services
+- The settings page shows the commit next to the version. `scripts/deploy.sh` passes it to the build; for your own `docker compose build`, set `TESLAMATE_REVISION` to the full commit hash, or the page shows "unknown"
+- A form field or a JSON body can hold 1 MB, not 512 MB. The limit for the export zips stays at 512 MB per upload
+
+### Dependencies
+
+- Elixir 1.20.5 (CVE-2026-109821, CVE-2026-115274)
+- Grafana image renderer 5.12.15
+- `dataact`: Node 22.24.0, Playwright 1.66.1 with Chromium 161
+- `engine` and `history`: minimum versions of `cryptography`, `aiohttp`, `paho-mqtt` and `psycopg` raised to the tested releases
+- Website: `postcss-selector-parser` 7.2.1 and `domutils` 4.1.2, from TeslaMate (#6127, #6129)
 
 ## [4.6.0] - 2026-12-23
 
