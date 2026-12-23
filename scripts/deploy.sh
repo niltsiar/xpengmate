@@ -11,6 +11,7 @@ set -euo pipefail
 HOST="${XPENGMATE_HOST:?set XPENGMATE_HOST to the ssh target}"
 DIR="${XPENGMATE_DIR:-/opt/xpengmate}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REVISION="$(git -C "$HERE" rev-parse HEAD)$([[ -z "$(git -C "$HERE" status --porcelain)" ]] || echo -dirty)"
 
 echo "== syncing $HERE -> $HOST:$DIR"
 COPYFILE_DISABLE=1 tar \
@@ -26,7 +27,7 @@ echo "== removing macOS metadata files (they break Grafana provisioning)"
 ssh "$HOST" "cd '$DIR' && find . -name '._*' -delete && find . -name '.DS_Store' -delete"
 
 echo "== building images"
-ssh "$HOST" "cd '$DIR' && DOCKER_BUILDKIT=1 docker-compose build"
+ssh "$HOST" "cd '$DIR' && TESLAMATE_REVISION=$REVISION DOCKER_BUILDKIT=1 docker-compose build"
 
 echo "== starting the stack"
 ssh "$HOST" "cd '$DIR' && docker-compose up -d"
