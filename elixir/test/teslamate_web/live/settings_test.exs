@@ -690,7 +690,7 @@ defmodule TeslaMateWeb.SettingsLiveTest do
     test "leaves the usable capacity to the history card, which the energy data reads", %{
       conn: conn
     } do
-      car = car_fixture(settings: %{})
+      car = car_fixture(settings: %{use_streaming_api: false})
 
       assert {:ok, _view, html} = live(conn, "/settings")
 

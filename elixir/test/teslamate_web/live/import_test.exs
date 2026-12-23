@@ -194,7 +194,7 @@ defmodule TeslaMateWeb.ImportLiveTest do
                  view,
                  "#import-date-limit-row",
                  "012018.csv, row 4: this row and all following rows were not imported " <>
-                   "because TeslaMate already has data from that date on"
+                   "because XpengMate already has data from that date on"
                )
       end,
       delay: 50,
@@ -244,12 +244,12 @@ defmodule TeslaMateWeb.ImportLiveTest do
     assert confirm =~ "The data it already imported is kept."
 
     assert confirm =~
-             "A new import afterwards imports only data older than the data TeslaMate already has, " <>
+             "A new import afterwards imports only data older than the data XpengMate already has, " <>
                "which includes what this import stored."
 
     assert confirm =~
              "To continue this import instead, start it again with Import; " <>
-               "if it stopped with an error, restart TeslaMate first."
+               "if it stopped with an error, restart XpengMate first."
 
     assert confirm =~ "restore the backup from before the import"
 
