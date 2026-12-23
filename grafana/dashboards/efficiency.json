@@ -1020,7 +1020,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "TeslaMate"
       },
-      "description": "Average consumption over time grouped by time interval",
+      "description": "Average consumption over time grouped by time interval. A point with only a few km is a coarse value when the energy comes from whole SoC percents.",
       "fieldConfig": {
         "defaults": {
           "color": {
