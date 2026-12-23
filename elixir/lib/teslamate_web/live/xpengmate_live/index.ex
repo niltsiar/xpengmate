@@ -153,6 +153,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
 
   def handle_event("test_source", params, socket) do
     params = Map.merge(socket.assigns.source_form.params, Map.drop(params, ["value", "_target"]))
+
     payload =
       %{
         "source" => params["source"],
@@ -166,8 +167,11 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       |> Map.new()
 
     case Client.test_source(payload) do
-      {:ok, result} -> {:noreply, assign(socket, test_result: result)}
-      {:error, reason} -> {:noreply, assign(socket, test_result: %{"ok" => false, "error" => reason})}
+      {:ok, result} ->
+        {:noreply, assign(socket, test_result: result)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, test_result: %{"ok" => false, "error" => reason})}
     end
   end
 
