@@ -1899,11 +1899,11 @@ defmodule TeslaMate.Vehicles.Vehicle do
   # (Log.in_stream_gap?/1). That is a trade-off: each gap adds a step from the
   # car's elevation to the terrain's and one back to the drive's ascent and
   # descent, against the gap's profile of elevation, which they would lack
-  # otherwise. A single poll between
-  # stream positions brings no profile, only the two steps, so it keeps none.
-  # Which polls lie in a gap is decided here in the order positions arrive;
-  # close_drive/1 removes the terrain elevation from a poll that a stream
-  # position arriving late, dated before it, shows to lie in none.
+  # otherwise. A single poll between stream positions brings no profile, only
+  # the two steps, so it keeps none. Which polls lie in a gap is decided here
+  # in the order positions arrive; close_drive/1 removes the terrain elevation
+  # from a poll that a stream position arriving late, dated before it, shows
+  # to lie in none.
   defp create_drive_position(%Vehicle{} = vehicle, %Data{polls_since_stream_position: n} = data),
     do: create_position(vehicle, data, stream_gap?: Log.in_stream_gap?(n))
 
