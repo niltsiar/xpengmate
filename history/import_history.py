@@ -34,6 +34,7 @@ import psycopg
 
 import export_enrich
 from evconduit import Evconduit
+from export_parser import ac_phases
 
 _LOGGER = logging.getLogger("xpengmate.history")
 
@@ -482,7 +483,7 @@ class Store:
                 # charger_phases across its samples; a fast charger has no
                 # phases (NULL), an AC session reports at least one phase.
                 # Without this every re-sync marked all sessions as DC again.
-                phases = None if fast else 1
+                phases = None if fast else ac_phases(peak)
                 cumulative = 0.0
                 previous_t: float | None = None
                 for index, t_value in enumerate(seconds):
