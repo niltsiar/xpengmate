@@ -142,7 +142,7 @@ class AdminServer:
             )
         if update.get("source") and update["source"] not in ("xpeng", "provider", "ha"):
             return web.json_response({"error": "invalid source"}, status=400)
-        problem = self._validate_effective(update)
+        problem = self._stored_token_leak(update) or self._validate_effective(update)
         if problem:
             return web.json_response({"error": problem}, status=400)
         runtime.write_runtime(self.config.runtime_file, update)
@@ -187,6 +187,9 @@ class AdminServer:
         if not isinstance(payload, dict):
             payload = {}
         source = str(payload.get("source") or self.config.source)
+        problem = self._stored_token_leak(payload)
+        if problem:
+            return web.json_response({"ok": False, "error": problem}, status=400)
         if source == "provider":
             url = str(payload.get("provider_url") or self.config.upstream_url)
             token = str(payload.get("provider_token") or self.config.upstream_token)
@@ -216,6 +219,18 @@ class AdminServer:
     async def _handle_restart(self, request: "web.Request") -> "web.Response":
         asyncio.get_running_loop().call_later(0.4, self._restart)
         return web.json_response({"ok": True, "restarting": True})
+
+    def _stored_token_leak(self, payload: dict[str, Any]) -> str | None:
+        """Refuse a new address without its token: the stored token belongs to the stored address."""
+        for name, url_key, stored_url, token_key, stored_token in (
+            ("provider", "provider_url", self.config.upstream_url, "provider_token", self.config.upstream_token),
+            ("Home Assistant", "ha_url", self.config.ha_url, "ha_token", self.config.ha_token),
+        ):
+            url = str(payload.get(url_key) or "").strip().rstrip("/")
+            token = str(payload.get(token_key) or "").strip()
+            if url and stored_token and not token and url != stored_url.strip().rstrip("/"):
+                return f"The {name} URL is new. Enter the token for it too."
+        return None
 
     def _validate_effective(self, update: dict[str, Any]) -> str | None:
         """Reject a change the engine could not start with, before writing it.

@@ -42,6 +42,11 @@ defmodule TeslaMate.Grafana.DashboardQueriesTest do
   # starts with a wider type is safe.
   @uncast_smallint_product ~r/(?<!\* )(?:\w+\.)?charger_actual_current \* (?:\w+\.)?charger_voltage/
 
+  # A charge without a cost has a NULL cost, not 0: nobody entered one, or the
+  # geofence has no price. sum(cost) skips it, so the energy it is divided by
+  # must skip it too.
+  @cost_per_energy ~r/sum\(cost\) \/ (?!nullif\(sum\((?:charge_energy_added|greatest\(charge_energy_added, charge_energy_used\))\) filter \(where cost is not null\), 0\))/
+
   # TeslaMate stores the position that ends a drive once, with the drive's
   # drive_id, so the last position of one drive can be followed directly by
   # the first position of the next drive. A window over positions therefore
@@ -184,6 +189,24 @@ defmodule TeslaMate.Grafana.DashboardQueriesTest do
 
     numeric_chain = "cast(x as numeric) * charger_actual_current * charger_voltage / 1000.0"
     refute normalize(numeric_chain) =~ @uncast_smallint_product
+  end
+
+  test "cost per kWh counts only the energy of charges with a cost" do
+    offenders =
+      dashboard_directory_queries()
+      |> Enum.filter(fn {_path, query} -> normalize(query) =~ @cost_per_energy end)
+      |> Enum.map(fn {path, _query} -> path end)
+
+    assert offenders == []
+  end
+
+  test "detector flags a cost divided by the energy of every charge" do
+    assert normalize("SUM(cost) / sum(charge_energy_added)") =~ @cost_per_energy
+    assert normalize("sum(cost) / nullif(sum(charge_energy_added), 0)") =~ @cost_per_energy
+
+    refute normalize(
+             "sum(cost) / nullif(sum(charge_energy_added) filter (where cost is not null), 0)"
+           ) =~ @cost_per_energy
   end
 
   test "drive_id windows compare the neighbour's drive_id with the row's" do

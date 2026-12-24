@@ -44,7 +44,7 @@ import psycopg
 import export_enrich
 import reconcile_drive_edges
 import repair_drive_gaps
-from export_parser import Charge, ExportData, MergedExport, Drive, parse_files
+from export_parser import Charge, ExportData, MergedExport, Drive, parse_files, usable_zips
 from import_history import Store, naive_utc
 
 _LOGGER = logging.getLogger("xpengmate.export_import")
@@ -356,27 +356,21 @@ class Importer:
             windows.append((charge.start, charge.end, self._last_charge_id, True))
 
     def _nearest_position(self, start_epoch: int) -> int | None:
+        # positions.date is naive UTC: a timestamptz bound would shift with the database time zone.
+        start = naive_utc(start_epoch)
+        tolerance = dt.timedelta(hours=POSITION_LINK_TOLERANCE_HOURS)
+        nearest: list[tuple[dt.timedelta, int]] = []
         with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id FROM positions
-                WHERE car_id = %s
-                  AND date BETWEEN to_timestamp(%s) - interval '%s hours'
-                               AND to_timestamp(%s) + interval '%s hours'
-                ORDER BY abs(extract(epoch FROM date) - %s)
-                LIMIT 1
-                """,
-                (
-                    self.store.car_id,
-                    start_epoch,
-                    POSITION_LINK_TOLERANCE_HOURS,
-                    start_epoch,
-                    POSITION_LINK_TOLERANCE_HOURS,
-                    start_epoch,
-                ),
-            )
-            row = cur.fetchone()
-            return int(row[0]) if row else None
+            for low, high, order in ((start - tolerance, start, "DESC"), (start, start + tolerance, "ASC")):
+                cur.execute(
+                    "SELECT id, date FROM positions WHERE car_id = %s AND date BETWEEN %s AND %s"
+                    f" ORDER BY date {order} LIMIT 1",
+                    (self.store.car_id, low, high),
+                )
+                row = cur.fetchone()
+                if row:
+                    nearest.append((abs(row[1] - start), int(row[0])))
+        return min(nearest)[1] if nearest else None
 
     def _insert_charge(self, charge: Charge) -> None:
         position_id = self._nearest_position(charge.start)
@@ -428,7 +422,6 @@ class Importer:
         capacity panels stayed empty. The export only gives a 1 Hz aggregate, so
         one sample at the end of the session is enough to describe it.
         """
-        is_dc = charge.peak_power_kw >= 20.0
         cur.execute(
             """
             INSERT INTO charges
@@ -443,8 +436,8 @@ class Importer:
                 charge.soc_end,
                 round(charge.energy_dc_kwh or charge.energy_input_kwh, 2),
                 int(round(charge.mean_power_kw)),
-                None if is_dc else 1,
-                is_dc,
+                charge.ac_phases,
+                charge.is_dc_fast,
                 charge.range_end or 0,
                 charge.range_end or 0,
                 charge_id,
@@ -574,6 +567,8 @@ def import_exports(
     importer = Importer(dsn, vin)
     try:
         importer.prepare()
+        given = len(paths)
+        paths = usable_zips(paths, vin)
         every: MergedExport = parse_files(paths)
         reconciled = importer.reconcile(every.drives, paths)
         _LOGGER.info(
@@ -588,12 +583,14 @@ def import_exports(
             return {"ok": True, "dry_run": True, "reconciled": reconciled}
         importer.conn.commit()
         fresh: list[str] = []
+        fresh_shas: set[str] = set()
         for path in paths:
             sha = file_sha256(path)
-            if importer.seen(sha):
+            if sha in fresh_shas or importer.seen(sha):
                 _LOGGER.info("%s was already imported (sha %s); skipping", Path(path).name, sha[:12])
                 continue
             fresh.append(path)
+            fresh_shas.add(sha)
         if fresh:
             merged = every if len(fresh) == len(paths) else parse_files(fresh)
             importer.import_drives(merged.drives, importer.existing_windows("drives"))
@@ -617,7 +614,8 @@ def import_exports(
         summary = importer.summary()
         summary.update(
             {
-                "ok": not importer.enrich_failed,
+                "ok": bool(paths) and not importer.enrich_failed,
+                "refused": given - len(paths),
                 "duplicates": len(paths) - len(fresh),
                 "files_imported": len(fresh),
                 "reconciled": reconciled,

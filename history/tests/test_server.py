@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import hashlib
+import io
 import json
 import os
 import socket
@@ -8,6 +9,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -29,6 +31,16 @@ class _FakeProcess:
 
     async def communicate(self):
         return b"", None
+
+
+def _export_zip(vin: str = "") -> bytes:
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w") as archive:
+        archive.writestr("driving_operation_di.csv", f"timer,vin\n1772701200,{vin}\n")
+    return content.getvalue()
+
+
+EXPORT_ZIP = _export_zip()
 
 
 class _ServerCase(unittest.IsolatedAsyncioTestCase):
@@ -68,10 +80,10 @@ class _ServerCase(unittest.IsolatedAsyncioTestCase):
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
-    async def upload(self, *names: str):
+    async def upload(self, *names: str, content: bytes = EXPORT_ZIP):
         data = FormData()
         for name in names or ("export.zip",):
-            data.add_field("file", b"PK\x03\x04", filename=name)
+            data.add_field("file", content, filename=name)
         with mock.patch.object(
             server.asyncio, "create_subprocess_exec", return_value=_FakeProcess()
         ) as spawn:
@@ -86,10 +98,10 @@ class _ServerCase(unittest.IsolatedAsyncioTestCase):
         async def slow_body():
             yield (
                 b"--B\r\nContent-Disposition: form-data; name=\"file\"; "
-                b"filename=\"first.zip\"\r\n\r\nPK\x03\x04"
+                b"filename=\"first.zip\"\r\n\r\n" + EXPORT_ZIP[:4]
             )
             await release.wait()
-            yield b"\r\n--B--\r\n"
+            yield EXPORT_ZIP[4:] + b"\r\n--B--\r\n"
 
         task = asyncio.create_task(
             self.client.post(
@@ -170,6 +182,31 @@ class UploadStoredValueWinsTest(_ServerCase):
         self.assertEqual(response.status, 200)
         environment = spawn.call_args.kwargs["env"]
         self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000002")
+
+
+class NewAddressTest(_ServerCase):
+    stored_config = {
+        "mode": "api",
+        "api_url": "https://example.test",
+        "api_key": "stored-key",
+        "supabase_url": "https://example.supabase.test",
+        "service_key": "stored-key",
+    }
+
+    async def test_a_new_address_needs_its_key_in_the_same_request(self):
+        for url_key, secret_key in (("api_url", "api_key"), ("supabase_url", "service_key")):
+            stranger = {url_key: "https://stranger.test"}
+            with self.subTest(url_key):
+                for body in (stranger, {**stranger, secret_key: " "}):
+                    response = await self.client.put("/config", json=body)
+                    self.assertEqual(response.status, 400)
+                    self.assertIn("key", (await response.json())["error"])
+                    self.assertEqual(self.service._config, self.stored_config)
+                same = {url_key: self.stored_config[url_key] + "/"}
+                self.assertEqual((await self.client.put("/config", json=same)).status, 200)
+                response = await self.client.put("/config", json={**stranger, secret_key: "new"})
+                self.assertEqual(response.status, 200)
+                self.service._config = dict(self.stored_config)
 
 
 class ClearCapacityTest(_ServerCase):
@@ -304,6 +341,37 @@ class MultiFileUploadTest(_ServerCase):
         self.assertEqual(_stored(), [])
 
 
+class UnusableUploadTest(_ServerCase):
+    env = {"XPENG_VIN": "TESTVIN0000000001"}
+
+    async def test_a_zip_that_cannot_be_imported_is_refused_and_not_stored(self):
+        damaged = bytearray(_export_zip("TESTVIN0000000001"))
+        damaged[damaged.index(b"timer")] ^= 0xFF
+        for name, content, word in (
+            ("cut", EXPORT_ZIP[:40], "readable"),
+            ("bit error", bytes(damaged), "damaged"),
+            ("other car", _export_zip("TESTVIN0000000002"), "another car"),
+        ):
+            with self.subTest(name):
+                response, spawn = await self.upload("good.zip", "bad.zip", content=content)
+                self.assertEqual(response.status, 422)
+                self.assertIn(word, (await response.json())["error"])
+                spawn.assert_not_called()
+                self.assertEqual(_stored(), [])
+
+    async def test_a_zip_of_the_car_is_imported(self):
+        response, spawn = await self.upload(content=_export_zip("testvin0000000001"))
+        self.assertEqual(response.status, 200)
+        spawn.assert_called()
+
+    async def test_a_zip_above_the_limit_is_refused_and_not_stored(self):
+        with mock.patch.object(server, "MAX_EXPORT_BYTES", len(EXPORT_ZIP) - 1):
+            response, spawn = await self.upload()
+        self.assertEqual(response.status, 413)
+        spawn.assert_not_called()
+        self.assertEqual(_stored(), [])
+
+
 class PartialUploadTest(_ServerCase):
     env = {"XPENG_VIN": "TESTVIN0000000001"}
 
@@ -329,7 +397,7 @@ class PartialUploadTest(_ServerCase):
         os.makedirs(directory)
         for name in ("done.zip", "half.zip.part"):
             with open(os.path.join(directory, name), "wb") as handle:
-                handle.write(b"PK\x03\x04")
+                handle.write(EXPORT_ZIP)
         with mock.patch.object(server, "DATABASE_URL", "postgresql://test"), mock.patch.object(
             server.psycopg, "connect", side_effect=OSError
         ):
@@ -342,7 +410,7 @@ class PartialUploadTest(_ServerCase):
 
 class PendingExportZipsTest(_ServerCase):
     # copy.zip is current.zip uploaded again under another name.
-    CONTENTS = {name: b"PK\x03\x04" + name.encode() for name in ("old.zip", "current.zip", "new.zip")}
+    CONTENTS = {name: name.encode() + EXPORT_ZIP for name in ("old.zip", "current.zip", "new.zip")}
     CONTENTS["copy.zip"] = CONTENTS["current.zip"]
 
     def seed(self, columns, recorded):
@@ -369,13 +437,15 @@ class PendingExportZipsTest(_ServerCase):
         pending = self.seed(", energy_rules INTEGER", [("old.zip", current - 1), ("current.zip", current)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
 
-    def test_an_unreadable_zip_is_left_out_with_a_warning_and_the_others_stay_pending(self):
+    def test_an_unusable_zip_is_left_out_with_a_warning_and_the_others_stay_pending(self):
         os.makedirs(os.path.join(server.EXPORT_UPLOAD_DIR, "broken.zip"))
-        with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
+        Path(server.EXPORT_UPLOAD_DIR, "cut.zip").write_bytes(EXPORT_ZIP[:40])
+        with self.assertLogs("xpengmate", "WARNING") as logs:
             pending = self.seed(", energy_rules INTEGER", [("current.zip", server.export_enrich.ENERGY_RULES)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
-        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(len(logs.records), 2)
         self.assertIn("broken.zip", logs.output[0])
+        self.assertIn("cut.zip", logs.output[1])
 
     def test_every_recorded_zip_is_pending_when_the_table_has_no_energy_rules_column(self):
         self.assertEqual(
@@ -671,9 +741,9 @@ def _capacity_db():
     # Rated full ranges 420, 437.5, 440, 450 and 480 km: median 440 km.
     for level, rated in ((100, 420.0), (80, 350.0), (50, 220.0), (40, 180.0), (20, 96.0)):
         db.execute(
-            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
-            " VALUES (1, '2026-03-10 12:00:00', ?, ?)",
-            (level, rated),
+            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km, ideal_battery_range_km)"
+            " VALUES (1, '2026-03-10 12:00:00', ?, ?, ?)",
+            (level, rated, rated),
         )
     return db
 
@@ -782,8 +852,8 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.db.execute("UPDATE xpengmate_capacity_now SET drives = 10")
         self.db.execute("INSERT INTO xpengmate_capacity_now VALUES (2, 85.0, 10)")
         self.db.execute(
-            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km)"
-            " SELECT 2, date, battery_level, rated_battery_range_km FROM positions WHERE car_id = 1"
+            "INSERT INTO positions (car_id, date, battery_level, rated_battery_range_km, ideal_battery_range_km)"
+            " SELECT 2, date, battery_level, rated_battery_range_km, ideal_battery_range_km FROM positions WHERE car_id = 1"
         )
         with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
             for setting in ("80", "80", "81", "90", "90", "80"):
@@ -902,7 +972,7 @@ class CapacityUpkeepTest(_ServerCase):
     async def test_an_export_import_and_a_sync_keep_the_capacity_before_the_backfill(self):
         async def upload():
             data = FormData()
-            data.add_field("file", b"PK\x03\x04", filename="export.zip")
+            data.add_field("file", EXPORT_ZIP, filename="export.zip")
             response = await self.client.post("/exports", data=data)
             self.assertEqual(response.status, 200)
             await self.service._export_task
@@ -957,7 +1027,7 @@ class UploadReimportsOlderExportsTest(_ServerCase):
         )
         os.makedirs(server.EXPORT_UPLOAD_DIR)
         for name in ("old.zip", "current.zip"):
-            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(b"PK\x03\x04")
+            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(EXPORT_ZIP)
         for patcher in (
             mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
             mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(db)),

@@ -223,6 +223,41 @@ defmodule TeslaMate.Terrain.UpdatePositionsTest do
     refute_receive _
   end
 
+  test "adds the elevation to the stream positions the car sent without one", %{test: name} do
+    start = DateTime.add(DateTime.utc_now(), -1, :hour)
+    {:ok, drive} = Log.start_drive(car_fixture(), start)
+
+    [s0, _poll, s1] =
+      for {coordinate, second, range} <- [{0, 0, nil}, {0, 1, 300.0}, {1, 2, nil}] do
+        {:ok, position} =
+          Log.insert_position(drive, %{
+            date: DateTime.add(start, second),
+            latitude: coordinate,
+            longitude: coordinate,
+            odometer: 100.0 + second,
+            ideal_battery_range_km: range
+          })
+
+        position
+      end
+
+    {:ok, %Drive{}} = Log.close_drive(drive)
+    assert queued?(drive)
+
+    :ok =
+      start_terrain(name, %{
+        {0.0, 0.0} => fn -> {:ok, 42} end,
+        {1.0, 1.0} => fn -> {:ok, 50} end
+      })
+
+    :ok = await_pass(name)
+
+    assert %Position{elevation: 42} = Repo.get(Position, s0.id)
+    assert %Position{elevation: 50} = Repo.get(Position, s1.id)
+    assert %Drive{ascent: 8, descent: 0} = Repo.get(Drive, drive.id)
+    refute queued?(drive)
+  end
+
   defp insert_poll(drive, coordinate, date) do
     {:ok, position} =
       Log.insert_position(drive, %{

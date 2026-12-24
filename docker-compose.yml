@@ -25,6 +25,8 @@ services:
       - DATABASE_PASS=${DATABASE_PASS:?set DATABASE_PASS in .env}
       - DATABASE_NAME=xpengmate
       - DATABASE_HOST=database
+      # The app gives this password to the read-only database user of Grafana.
+      - GRAFANA_DATABASE_PASS=${GRAFANA_DATABASE_PASS:?set GRAFANA_DATABASE_PASS in .env}
       - MQTT_HOST=mosquitto
       - TZ=${TZ:-Australia/Sydney}
       - VIRTUAL_HOST=${VIRTUAL_HOST:-localhost}
@@ -117,8 +119,10 @@ services:
     image: xpengmate-grafana:local
     restart: always
     environment:
-      - DATABASE_USER=xpengmate
-      - DATABASE_PASS=${DATABASE_PASS:?set DATABASE_PASS in .env}
+      # Read-only, created by the app at its start: who can open Grafana can
+      # send any SQL with this user.
+      - DATABASE_USER=xpengmate_grafana
+      - DATABASE_PASS=${GRAFANA_DATABASE_PASS:?set GRAFANA_DATABASE_PASS in .env}
       - DATABASE_NAME=xpengmate
       - DATABASE_HOST=database
       - TZ=${TZ:-Australia/Sydney}

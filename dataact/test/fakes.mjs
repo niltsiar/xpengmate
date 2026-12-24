@@ -55,7 +55,7 @@ export function fakePortal({
 }
 
 // `busy` are the answers of successive exports() calls; the last one repeats.
-export function fakeHistory({ imports = [], busy = [false], vinSet = true, error, uploadStatus = 200, upload } = {}) {
+export function fakeHistory({ imports = [], busy = [false], vinSet = true, error, uploadStatus = 200, uploadError, upload } = {}) {
   const calls = { exports: 0, uploads: [] };
   return {
     calls,
@@ -66,7 +66,7 @@ export function fakeHistory({ imports = [], busy = [false], vinSet = true, error
     upload: async (path, name, signal) => {
       calls.uploads.push(name);
       if (upload) await upload(signal);
-      return { status: uploadStatus };
+      return { status: uploadStatus, error: uploadError };
     },
   };
 }

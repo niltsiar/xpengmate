@@ -35,6 +35,7 @@ import psycopg
 import battery
 import export_enrich
 import export_import
+import export_parser
 import repair_drive_gaps
 import split_charge_energy
 from close_orphan_charges import close_orphans
@@ -60,6 +61,8 @@ UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
 CAPACITY_INTERVAL = 600
+
+MAX_EXPORT_BYTES = 512 * 1024 * 1024
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -490,6 +493,19 @@ class HistoryService:
             return web.json_response(
                 {"error": "usable_battery_kwh must be a positive number of kWh, or blank"}, status=400
             )
+        for url_key, secret_key in (("api_url", "api_key"), ("supabase_url", "service_key")):
+            # The stored key belongs to the stored address.
+            url = str(update.get(url_key) or "").strip().rstrip("/")
+            stored_url = str(self._config.get(url_key) or "").strip().rstrip("/")
+            if (
+                url
+                and url != stored_url
+                and self._config.get(secret_key)
+                and not str(update.get(secret_key) or "").strip()
+            ):
+                return web.json_response(
+                    {"error": f"{url_key} is new: enter {secret_key} for it too"}, status=400
+                )
         capacity_keys = ("usable_battery_kwh", "vin")
         before = [self.settings.get(key) for key in capacity_keys]
         for key, value in update.items():
@@ -627,9 +643,23 @@ class HistoryService:
                             if not chunk:
                                 break
                             size += len(chunk)
+                            if size > MAX_EXPORT_BYTES:
+                                return web.json_response(
+                                    {"error": f"{filename} is larger than {MAX_EXPORT_BYTES // 1024**2} MB"},
+                                    status=413,
+                                )
                             handle.write(chunk)
                     _LOGGER.info("received export %s (%d bytes)", filename, size)
                 # A cut-off upload raises before this point, so no .zip appears for it.
+                for partial, target in staged:
+                    problem = await asyncio.to_thread(
+                        export_parser.zip_problem, partial, str(self.settings["vin"])
+                    )
+                    if problem:
+                        _LOGGER.warning("refused export %s: %s", os.path.basename(target), problem)
+                        return web.json_response(
+                            {"error": f"{os.path.basename(target)}: {problem}"}, status=422
+                        )
                 for partial, target in staged:
                     os.replace(partial, target)
             except Exception as exc:  # noqa: BLE001
@@ -716,8 +746,8 @@ class HistoryService:
         """Export zips in the upload directory that were never imported or not under the current energy rules.
 
         A zip counts as imported when its name or its content is recorded, as the importer
-        skips a zip by its sha256; only a zip with an unrecorded name is hashed. An unreadable
-        zip is left out with a warning: one zip the importer cannot read fails the whole import.
+        skips a zip by its sha256; only a zip with an unrecorded name is hashed. A zip that
+        cannot be read or imported is left out with a warning, so it starts no import of its own.
         """
         if not DATABASE_URL or not os.path.isdir(EXPORT_UPLOAD_DIR):
             return []
@@ -744,7 +774,7 @@ class HistoryService:
                 continue
             if sha not in shas:
                 pending.append(path)
-        return pending
+        return export_parser.usable_zips(pending, str(self.settings.get("vin") or ""))
 
     async def _run_temperature_backfill(
         self, environment: dict[str, str], log: Any
@@ -898,7 +928,7 @@ def _tail(path: str, limit: int) -> str:
 
 
 def build_app(service: HistoryService) -> "web.Application":
-    app = web.Application(client_max_size=512 * 1024 * 1024)
+    app = web.Application(client_max_size=MAX_EXPORT_BYTES)
     app.router.add_get("/healthz", service.handle_healthz)
     app.router.add_get("/status", service.handle_status)
     app.router.add_get("/exports", service.handle_exports_status)

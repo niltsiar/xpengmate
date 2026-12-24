@@ -20,7 +20,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from xpeng_engine.sleep_status import SleepStatus, sibling_entity
+from xpeng_engine.sleep_status import MAX_SILENCE_SECONDS, SleepStatus, sibling_entity
 
 HA_URL = "http://homeassistant.test:8123"
 TOKEN = "test-token"
@@ -49,12 +49,13 @@ class _Session:
 
     def __init__(self, states: dict[str, str]) -> None:
         self.states = states
+        self.status = 200
         self.requested: list[str] = []
 
     def get(self, url: str, headers: Any = None) -> _Response:
         entity_id = url.rsplit("/", 1)[-1]
         self.requested.append(entity_id)
-        return _Response(self.states.get(entity_id, "unavailable"))
+        return _Response(self.states.get(entity_id, "unavailable"), self.status)
 
 
 def make_status(states: dict[str, str], **kwargs: Any) -> SleepStatus:
@@ -157,6 +158,60 @@ class SleepStatusTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(status.is_asleep, True)
 
         states[POLLING] = "Parked"
+        await status.async_get_status()
+        self.assertIs(status.is_asleep, True)
+
+    async def _asleep_status(self) -> tuple[SleepStatus, dict[str, str]]:
+        states = {POLLING: "Silent", ODOMETER: "62413", BATTERY: "79"}
+        status = make_status(states)
+        await status.async_get_status()
+        self.assertIs(status.is_asleep, True)
+        return status, states
+
+    async def test_failed_reads_keep_the_decision_only_for_a_while(self) -> None:
+        for name, http_status, polling in (
+            ("server error", 500, "Silent"),
+            ("renamed sensor", 404, "Silent"),
+            ("refused token", 401, "Silent"),
+            ("integration down", 200, "unavailable"),
+        ):
+            with self.subTest(name):
+                status, states = await self._asleep_status()
+                status._session.status = http_status  # type: ignore[union-attr]
+                states[POLLING] = polling
+                await status.async_get_status()
+                self.assertIs(status.is_asleep, True)
+
+                status._answered_at = time.monotonic() - MAX_SILENCE_SECONDS - 1
+                await status.async_get_status()
+                self.assertIsNone(status.is_asleep)
+
+    async def test_a_good_answer_restores_the_decision(self) -> None:
+        status, _states = await self._asleep_status()
+        status._answered_at = time.monotonic() - MAX_SILENCE_SECONDS - 1
+        self.assertIsNone(status.is_asleep)
+        await status.async_get_status()
+        self.assertIs(status.is_asleep, True)
+
+    async def test_a_refused_token_is_not_sent_again(self) -> None:
+        status, _states = await self._asleep_status()
+        session = status._session
+        assert session is not None
+        session.status = 401  # type: ignore[attr-defined]
+        await status.async_get_status()
+        sent = len(session.requested)  # type: ignore[attr-defined]
+        await status.async_get_status()
+        self.assertEqual(len(session.requested), sent)  # type: ignore[attr-defined]
+        self.assertIn("401", status.last_error or "")
+
+    async def test_escalated_is_asleep_like_silent(self) -> None:
+        status, states = await self._asleep_status()
+        states[POLLING] = "Escalated"
+        states[BATTERY] = "78"
+        await status.async_get_status()
+        self.assertIs(status.is_asleep, False)
+
+        status._awake_until = time.monotonic() - 1
         await status.async_get_status()
         self.assertIs(status.is_asleep, True)
 

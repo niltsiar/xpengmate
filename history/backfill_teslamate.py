@@ -3,7 +3,7 @@
 TeslaMate's dashboards derive almost everything from a handful of columns that
 live logging fills as it goes: the positions and ranges at the drive edges (the
 SoC and range sources of drive energy in the ``xpengmate_drive_kwh`` view),
-``charger_phases`` on charge samples (AC/DC split), the ranges on a charging
+``charger_phases`` on imported charge samples (AC/DC split), the ranges on a charging
 process, ``cars.efficiency`` (km -> kWh for the range source), and the
 addresses/geofences at drive and charge boundaries (locations and top
 destinations).
@@ -46,7 +46,7 @@ from typing import Any
 import psycopg
 
 import battery
-from export_parser import Charge, Drive, MergedExport, parse_files
+from export_parser import Charge, Drive, MergedExport, ac_phases, parse_files, usable_zips
 
 _LOGGER = logging.getLogger("xpengmate.backfill")
 
@@ -590,8 +590,11 @@ class Backfill:
             is_dc = peak >= DC_POWER_THRESHOLD_KW
             with self.conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE charges SET charger_phases = %s, fast_charger_present = %s WHERE charging_process_id = %s",
-                    (None if is_dc else 1, is_dc, charge_id),
+                    # Only what an import wrote or nobody classified: a live charge has its own values.
+                    "UPDATE charges SET charger_phases = %s, fast_charger_present = %s WHERE charging_process_id = %s"
+                    " AND ((charger_phases IS NULL AND fast_charger_present IS NULL) OR charging_process_id IN"
+                    " (SELECT target_id FROM xpengmate_import WHERE kind IN ('export-charge', 'charging_process')))",
+                    (ac_phases(peak), is_dc, charge_id),
                 )
                 self._count("charge_samples_classified", cur.rowcount)
         self.conn.commit()
@@ -631,7 +634,7 @@ class Backfill:
                     soc_end,
                     energy,
                     int(round(power)),
-                    None if is_dc else 1,
+                    ac_phases(power),
                     is_dc,
                     end_range or start_range or 0,
                     end_range or start_range or 0,
@@ -882,12 +885,12 @@ class Backfill:
         return self.stats
 
 
-def load_uploaded(directory: str) -> MergedExport | None:
-    paths = sorted(Path(directory).glob("*.zip"))
+def load_uploaded(directory: str, vin: str) -> MergedExport | None:
+    paths = usable_zips([str(path) for path in sorted(Path(directory).glob("*.zip"))], vin)
     if not paths:
         return None
     _LOGGER.info("parsing %d uploaded export(s) from %s", len(paths), directory)
-    return parse_files([str(path) for path in paths])
+    return parse_files(paths)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -912,7 +915,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     merged = None
     if not args.dry_run:
-        merged = parse_files(args.zips) if args.zips else load_uploaded(args.exports_dir)
+        merged = parse_files(usable_zips(args.zips, args.vin)) if args.zips else load_uploaded(args.exports_dir, args.vin)
     backfill = Backfill(args.database_url, args.vin, geocode=not args.no_geocode)
     if args.dry_run:
         for change in backfill.link_geofences_and_costs(dry_run=True):

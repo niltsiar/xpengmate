@@ -136,6 +136,7 @@ class BackfillRunTest(unittest.TestCase):
                 battery_level INTEGER, usable_battery_level INTEGER, charge_energy_added REAL,
                 charger_power REAL, charger_phases INTEGER, fast_charger_present BOOLEAN,
                 ideal_battery_range_km REAL, rated_battery_range_km REAL);
+            CREATE TABLE xpengmate_import (kind TEXT, source_key TEXT, target_id INTEGER);
             INSERT INTO settings VALUES ('rated');
             INSERT INTO xpengmate_battery VALUES (1, 87.5, '2026-03-01 00:00:00');
             INSERT INTO charging_processes VALUES (
@@ -176,6 +177,29 @@ class BackfillRunTest(unittest.TestCase):
                 self.run_backfill()
                 self.assertEqual(self.ranges(), expected)
                 self.assertEqual(self.efficiency(), self.FACTOR)
+
+    def test_only_an_imported_or_an_unclassified_charge_gets_its_type_from_the_power(self):
+        # A live three-phase charge at 11 kW and a live DC charge with a low peak, then an import of
+        # 11 kW and one without a type.
+        live = [(3, 11, 0), (None, 18, 1)]
+        for phases, power, fast in [*live, (1, 11, 0), (None, 11, None)]:
+            charge = self.db.execute(
+                "INSERT INTO charging_processes (car_id, start_date, end_date)"
+                " VALUES (1, '2026-03-10 10:00:00', '2026-03-10 11:00:00')"
+            ).lastrowid
+            self.db.execute(
+                "INSERT INTO charges (charging_process_id, charger_phases, charger_power, fast_charger_present)"
+                " VALUES (?, ?, ?, ?)",
+                (charge, phases, power, fast),
+            )
+        self.db.execute("INSERT INTO xpengmate_import VALUES ('export-charge', 'export-charge:1', 4)")
+        self.db.commit()
+        self.run_backfill()
+        classified = self.db.execute(
+            "SELECT charger_phases, charger_power, fast_charger_present FROM charges"
+            " WHERE charging_process_id > 1 ORDER BY charging_process_id"
+        ).fetchall()
+        self.assertEqual(classified, [*live, (3, 11, 0), (3, 11, 0)])
 
     def test_before_the_migration_creates_the_battery_table_the_run_leaves_the_factor_and_finishes(self):
         self.db.execute("DROP TABLE xpengmate_battery")

@@ -524,6 +524,23 @@ defmodule TeslaMate.Vehicles.Vehicle.StreamingTest do
     end
 
     @tag :capture_log
+    test "is looked up for a stream position the car sent without elevation", %{test: name} do
+      now = DateTime.utc_now()
+
+      events = [
+        {:ok, online_event(DateTime.to_unix(now, :millisecond))},
+        held(fn -> Process.sleep(10_000) end)
+      ]
+
+      :ok = start_vehicle(name, events)
+      drive = start_streamed_drive_holding_poll(name, now)
+
+      date = DateTime.add(now, 1)
+      stream(name, %{shift_state: "D", est_lat: 0.1, est_lng: 0.1, elevation: nil, time: date})
+      assert_receive {:insert_position, ^drive, %{date: ^date, elevation: 42}}
+    end
+
+    @tag :capture_log
     test "is not looked up for a single poll without a stream position since the poll before",
          %{test: name} do
       now = DateTime.utc_now()

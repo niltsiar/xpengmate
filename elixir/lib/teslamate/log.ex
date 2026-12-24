@@ -268,8 +268,9 @@ defmodule TeslaMate.Log do
     |> Repo.all()
   end
 
-  # The positions of the drive that take the terrain elevation but have none:
-  # of a closed drive those in a stream gap by date, which is final. An open
+  # The positions of the drive that take the terrain elevation but have none: a
+  # stream position the car sent without elevation, and the polls in a stream
+  # gap, of a closed drive those in one by date, which is final. An open
   # drive can still take a stream position that arrives late, dated before
   # polls stored already; only a poll in a stream gap in both orders keeps its
   # terrain elevation then, as close_drive/1 removes it from the others.
@@ -288,8 +289,10 @@ defmodule TeslaMate.Log do
     )
     |> where(
       [position, drive, rule],
-      is_nil(position.elevation) and rule.in_stream_gap_by_date and
-        (rule.in_stream_gap_by_arrival or not is_nil(drive.end_date))
+      is_nil(position.elevation) and
+        (rule.stream_position or
+           (rule.in_stream_gap_by_date and
+              (rule.in_stream_gap_by_arrival or not is_nil(drive.end_date))))
     )
   end
 
@@ -590,12 +593,12 @@ defmodule TeslaMate.Log do
   end
 
   # A poll takes the elevation of the terrain, a stream position that of the
-  # car. Vehicle decides at insert, in the order the positions arrive; a
-  # stream position that arrives late can show by date that a poll it counted
-  # in a stream gap lay in none. That poll's terrain elevation is removed
-  # before the ascent and descent count it. A poll outside a stream gap in the
-  # order of arrival too got its elevation while the car was not streaming,
-  # and keeps it.
+  # car, or of the terrain if the car sent none. Vehicle decides at insert, in
+  # the order the positions arrive; a stream position that arrives late can show
+  # by date that a poll it counted in a stream gap lay in none. That poll's
+  # terrain elevation is removed before the ascent and descent count it. A poll
+  # outside a stream gap in the order of arrival too got its elevation while the
+  # car was not streaming, and keeps it.
   defp remove_terrain_elevation_outside_stream_gaps(drive_id) do
     {_count, nil} =
       from(position in Position,

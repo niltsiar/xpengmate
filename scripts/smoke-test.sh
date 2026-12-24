@@ -23,6 +23,10 @@ say "engine requires the provider token"
 code="$(curl -s -o /dev/null -w '%{http_code}' "$ENGINE/api/1/products")"
 [[ "$code" == "401" ]] || fail "expected 401 without a token, got $code"
 ok "401 without token"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -d '{"grant_type":"refresh_token","refresh_token":null}' "$ENGINE/oauth2/v3/token")"
+[[ "$code" == "401" ]] || fail "the engine gives its token to a caller without it (got $code)"
+ok "401 on the token route without token"
 
 if [[ -n "$TOKEN" ]]; then
   say "engine provider contract"

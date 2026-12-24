@@ -84,6 +84,8 @@ def median_full_range_km(cursor: Any, car_id: int) -> float | None:
     cursor.execute(
         f"SELECT {column} * 100.0 / battery_level FROM positions"
         f" WHERE car_id = %s AND battery_level >= %s AND {column} IS NOT NULL"
+        # The condition of the partial index on date; a position has both ranges or none.
+        " AND ideal_battery_range_km IS NOT NULL"
         " ORDER BY date DESC LIMIT %s",
         (car_id, MIN_SOC, MAX_SAMPLES),
     )

@@ -77,8 +77,8 @@ function historyClient(baseUrl, token) {
       const r = await fetch(`${base}/exports`, {
         method: 'POST', headers, body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]),
       });
-      await r.body?.cancel();
-      return { status: r.status };
+      const body = await r.json().catch(() => null);
+      return { status: r.status, error: body?.error };
     },
   };
 }

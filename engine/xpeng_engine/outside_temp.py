@@ -46,6 +46,7 @@ class OutsideTemperature:
         self._value: float | None = None
         self._fetched_at = 0.0
         self._error: str | None = None
+        self._refused = False
 
     @property
     def enabled(self) -> bool:
@@ -74,6 +75,9 @@ class OutsideTemperature:
     async def async_get(self) -> float | None:
         if not self.enabled:
             return None
+        # Home Assistant can ban an address that repeats a refused token.
+        if self._refused:
+            return None
         if self._value is not None and (time.monotonic() - self._fetched_at) <= self._ttl:
             return self._value
         if self._session is None:
@@ -87,6 +91,11 @@ class OutsideTemperature:
             ) as response:
                 if response.status != 200:
                     self._error = f"HTTP {response.status}"
+                    if response.status == 401:
+                        self._refused = True
+                        _LOGGER.error(
+                            "Home Assistant refused the temperature token: not asked again until a restart"
+                        )
                     return self._value
                 payload: Any = await response.json()
         except Exception as exc:  # noqa: BLE001 - a sensor hiccup must not break the relay
