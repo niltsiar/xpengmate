@@ -280,18 +280,28 @@ class MergeTest(_MergeCase):
                 self.sql("UPDATE charging_processes SET cost = 12.5 WHERE start_date = %s", at(9, 30))
                 self.sync(sessions=[joined])
                 self.assertEqual(self.sql("SELECT end_date, cost FROM charging_processes"), [(at(10), 12.5)])
-        self.sync(sessions=[session(at(11), at(12))])
-        self.sql("UPDATE charging_processes SET cost = 7 WHERE start_date = %s", at(11))
-        self.export_row("charging_processes", "export-charge", at(11, 1), at(12))
-        self.sync(sessions=[session(at(11), at(12))])
+        copies = [session(at(11), at(11, 20)), session(at(11, 30), at(12))]
+        self.sync(sessions=copies)
+        self.sql("UPDATE charging_processes SET cost = 3 WHERE start_date = %s", at(11))
+        self.sql("UPDATE charging_processes SET cost = 4 WHERE start_date = %s", at(11, 30))
+        self.export_row("charging_processes", "export-charge", at(11), at(12), charge_energy_added=20,
+                        geofence_id=self.geofence(), cost=5)
+        self.sync(sessions=copies)
         self.assertEqual(self.sql("SELECT cost FROM charging_processes WHERE start_date > %s", at(10, 30)), [(7,)])
+
+    def geofence(self):
+        return self.sql(
+            "INSERT INTO geofences (name, latitude, longitude, billing_type, cost_per_unit, inserted_at, updated_at)"
+            " VALUES ('home', 13, 35, 'per_kwh', 0.25, %s, %s) RETURNING id", at(1), at(1))[0][0]
 
     def test_an_automatic_cost_is_dropped_when_the_energy_grows(self):
         self.sync(sessions=[session(at(9), at(9, 30), 10.0)])
-        geofence_id, = self.sql(
-            "INSERT INTO geofences (name, latitude, longitude, billing_type, cost_per_unit, inserted_at, updated_at)"
-            " VALUES ('home', 13, 35, 'per_kwh', 0.25, %s, %s) RETURNING id", at(1), at(1))[0]
-        self.sql("UPDATE charging_processes SET geofence_id = %s, cost = 2.5", geofence_id)
+        self.sql("UPDATE charging_processes SET geofence_id = %s, cost = 2.5", self.geofence())
+        self.sync(sessions=[session(at(9), at(9, 30), 10.0)])
+        self.assertEqual(self.sql("SELECT cost FROM charging_processes"), [(2.5,)])
+        self.sync(sessions=[session(at(9), at(9, 30), 10.0, energy_input_kwh=11.0)])
+        self.assertEqual(self.sql("SELECT charge_energy_used, cost FROM charging_processes"), [(11.0, None)])
+        self.sql("UPDATE charging_processes SET cost = 2.75")
         self.sync(sessions=[session(at(9), at(10), 20.0)])
         self.assertEqual(self.sql("SELECT charge_energy_added, cost FROM charging_processes"), [(20.0, None)])
 
@@ -314,21 +324,26 @@ class MergeTest(_MergeCase):
         self.sync([trip(at(8), at(9))], positions=[point(at(8, 5)), point(at(8, 20))])
         first, last = (row[0] for row in self.sql("SELECT id FROM positions ORDER BY date"))
         drive_id, = self.sql("SELECT id FROM drives")[0]
-        self.sql("UPDATE drives SET start_position_id = %s, end_position_id = %s", first, last)
+        self.sql("UPDATE drives SET start_position_id = %s, end_position_id = %s, end_km = 1010", first, last)
         self.sql("INSERT INTO xpengmate_drive_energy (drive_id, energy_used_kwh, energy_recovered_kwh)"
                  " VALUES (%s, 3.5, 0.5)", drive_id)
         self.sync([trip(at(8), at(9))], positions=[point(at(8, 55))])
-        self.assertEqual(self.sql("SELECT start_position_id, end_position_id FROM drives"), [(first, None)])
+        self.assertEqual(self.sql("SELECT start_position_id, end_position_id, end_km FROM drives"),
+                         [(first, None, None)])
         self.assertEqual(self.sql("SELECT count(*) FROM xpengmate_drive_energy"), [(1,)])
+        self.sql("UPDATE drives SET end_km = 1020")
         self.sync([trip(at(8), at(9, 30))])
+        self.assertEqual(self.sql("SELECT end_km FROM drives"), [(None,)])
         self.assertEqual(self.sql("SELECT count(*) FROM xpengmate_drive_energy"), [(0,)])
 
-    def test_the_open_offline_state_of_an_app_without_a_live_source_blocks_no_state(self):
+    def test_an_offline_state_of_the_app_blocks_no_state_of_the_source(self):
         self.sync()
         self.insert("states", state="offline", start_date=at(8))
-        self.sync(state_spans=[span("online", at(9), at(10)), span("asleep", at(10), at(12))])
-        self.assertEqual(self.sql("SELECT state FROM states ORDER BY start_date"),
-                         [("offline",), ("online",), ("asleep",)])
+        for _run in range(2):
+            self.sync(state_spans=[span("online", at(9), at(10)), span("asleep", at(10), at(12))])
+            self.assertEqual(self.sql("SELECT state FROM states ORDER BY start_date"),
+                             [("offline",), ("online",), ("asleep",)])
+            self.sql("UPDATE states SET end_date = %s WHERE state = 'offline'", at(13))
 
     def test_a_supabase_sync_is_stored_also_without_an_export_zip_in_the_directory(self):
         source = mock.Mock()

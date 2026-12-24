@@ -56,7 +56,7 @@ Window = tuple[dt.datetime, dt.datetime]
 
 #: What `backfill_teslamate` derives from a start or an end, only where it is NULL.
 DERIVED_AT_EDGE = {
-    "drive": ("position_id", "address_id", "geofence_id", "ideal_range_km", "rated_range_km"),
+    "drive": ("position_id", "address_id", "geofence_id", "ideal_range_km", "rated_range_km", "km"),
     "charging_process": ("rated_range_km",),
     "state": (),
 }
@@ -236,8 +236,9 @@ class Store:
         states: list[tuple[dt.datetime, dt.datetime, str]],
     ) -> None:
         """Merge the source's records into the car's history; the caller commits."""
-        drives, _added, _updated = self._merge_windows("drive", _drive_records(trips))
-        own_positions = self.merge_positions(positions, drives)
+        records = _drive_records(trips)
+        drives, _added, _updated = self._merge_windows("drive", records)
+        own_positions = self.merge_positions(positions, drives, records)
         self.merge_charging_processes(sessions, own_positions)
         self.import_tyre_pressures(tyres)
         self._merge_windows(
@@ -262,10 +263,8 @@ class Store:
             others = {row_id: window for row_id, window in rows.items() if row_id not in own}
             share = 0.0 if kind == "state" else SAME_RECORD_SHARE
             if kind == "state":
-                # The app without a live source has one open offline state, from its first start until now.
-                cur.execute(
-                    "SELECT id FROM states WHERE car_id = %s AND state = 'offline' AND end_date IS NULL", (self.car_id,)
-                )
+                # An offline state of the app says that it had no data, not what the car did.
+                cur.execute("SELECT id FROM states WHERE car_id = %s AND state = 'offline'", (self.car_id,))
                 for (row_id,) in cur.fetchall():
                     others.pop(row_id, None)
             listed = {self._key(record["start_date"]) for record in records}
@@ -281,17 +280,19 @@ class Store:
                 cur.execute(f"DELETE FROM {table} WHERE id = %s", (row_id,))
                 cur.execute("DELETE FROM xpengmate_import WHERE kind = %s AND source_key = %s", (kind, key))
 
-            for row_id in list(own):
-                same = [other for other, window in others.items() if _overlaps(*rows[row_id], [window], share)]
-                if not same:
-                    continue
+            copies: dict[int, list[int]] = {}
+            for row_id in own:
+                for other, window in others.items():
+                    if _overlaps(*rows[row_id], [window], share):
+                        copies.setdefault(other, []).append(row_id)
+                        break
+            for kept, copied in copies.items():
                 if kind == "charging_process":
-                    cost = self._merged_cost(cur, [row_id])
-                    if cost is not None:
-                        cur.execute(
-                            "UPDATE charging_processes SET cost = %s WHERE id = %s AND cost IS NULL", (cost, same[0])
-                        )
-                drop(row_id)
+                    cost = self._merged_cost(cur, copied)
+                    if cost is not None and self._merged_cost(cur, [kept]) is None:
+                        cur.execute("UPDATE charging_processes SET cost = %s WHERE id = %s", (cost, kept))
+                for row_id in copied:
+                    drop(row_id)
             for record in records:
                 start, end = record["start_date"], record["end_date"]
                 key = self._key(start)
@@ -300,8 +301,11 @@ class Store:
                     continue
                 values = {column: value for column, value in record.items() if value is not None}
                 if row_id is not None and rows[row_id][1] == end:
+                    filled = [f"{column} = COALESCE({column}, %s)" for column in values]
+                    if kind == "charging_process" and self._merged_cost(cur, [row_id]) is None:
+                        filled.append("cost = NULL")
                     cur.execute(
-                        f"UPDATE {table} SET {', '.join(f'{column} = COALESCE({column}, %s)' for column in values)}"
+                        f"UPDATE {table} SET {', '.join(filled)}"
                         f" WHERE id = %s AND ({' OR '.join(f'{column} IS NULL' for column in values)})",
                         (*values.values(), row_id),
                     )
@@ -358,7 +362,7 @@ class Store:
 
     @staticmethod
     def _merged_cost(cur: Any, process_ids: list[int]) -> Decimal | None:
-        """The sum of the costs, or None when no user typed one: the backfill prices the new record."""
+        """The sum of the costs, or None when no user typed one: the backfill then prices the charge."""
         cur.execute(
             "SELECT cp.cost, g.billing_type, g.cost_per_unit, g.session_fee,"
             " cp.charge_energy_used, cp.charge_energy_added, cp.duration_min"
@@ -372,7 +376,7 @@ class Store:
         return sum((cost for cost, _automatic in costs), Decimal(0))
 
     def merge_positions(
-        self, points: list[dict[str, Any]], drives: dict[int, Window]
+        self, points: list[dict[str, Any]], drives: dict[int, Window], records: list[dict[str, Any]]
     ) -> list[tuple[dt.datetime, int]]:
         """Insert the new positions and link them to the drives; returns this importer's (date, id) by date."""
         windows = sorted((start, end, drive_id) for drive_id, (start, end) in drives.items())
@@ -432,10 +436,15 @@ class Store:
                 tracked[self._key(when)] = position_id
                 by_time.append((when, position_id))
                 inserted += 1
+            listed = {record["start_date"]: record for record in records}
             for drive_id, dates in gained.items():
+                record = listed.get(drives[drive_id][0])
                 for edge, outside, when in (("start", ">", min(dates)), ("end", "<", max(dates))):
+                    names = set(DERIVED_AT_EDGE["drive"])
+                    if record is None or record[f"{edge}_km"] is not None:
+                        names.remove("km")
                     cur.execute(
-                        f"UPDATE drives SET {', '.join(f'{edge}_{name} = NULL' for name in DERIVED_AT_EDGE['drive'])}"
+                        f"UPDATE drives SET {', '.join(f'{edge}_{name} = NULL' for name in sorted(names))}"
                         f" WHERE id = %s AND (SELECT date FROM positions WHERE id = {edge}_position_id) {outside} %s",
                         (drive_id, when),
                     )
