@@ -35,9 +35,6 @@ defmodule TeslaMate.XpengMate.Client do
   def put_engine_config(settings) when is_map(settings),
     do: request(:put, engine_url() <> "/config", settings)
 
-  def install_credentials(payload) when is_map(payload),
-    do: request(:post, engine_url() <> "/credentials", payload)
-
   def test_source(payload) when is_map(payload),
     do: request(:post, engine_url() <> "/test", payload)
 

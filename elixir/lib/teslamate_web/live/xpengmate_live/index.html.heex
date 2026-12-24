@@ -10,7 +10,7 @@
     <h1 class="title is-3">XpengMate</h1>
     <p class="subtitle is-6">
       {gettext(
-        "Live source, XPENG credentials, and the EVConduit history feed. Changes are applied by restarting the engine (a few seconds)."
+        "Live source and the EVConduit history feed. Changes are applied by restarting the engine (a few seconds)."
       )}
     </p>
 
@@ -153,74 +153,66 @@
                 </div>
               </div>
 
-              <%= if @source_form.params["source"] in ["provider", "ha"] do %>
+              <div class="field">
+                <label class="label">
+                  {if @source_form.params["source"] == "provider",
+                    do: gettext("Provider URL (e.g. http://homeassistant.local:8200)"),
+                    else: gettext("Home Assistant URL (e.g. http://homeassistant.local:8123)")}
+                </label>
+                <div class="control">
+                  <input
+                    class="input"
+                    type="text"
+                    name={
+                      if @source_form.params["source"] == "provider",
+                        do: "source[provider_url]",
+                        else: "source[ha_url]"
+                    }
+                    value={
+                      if @source_form.params["source"] == "provider",
+                        do: @source_form.params["provider_url"],
+                        else: @source_form.params["ha_url"]
+                    }
+                    placeholder="http://"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label class="label">
+                  {if @source_form.params["source"] == "provider",
+                    do: gettext("Provider token"),
+                    else: gettext("Home Assistant long-lived token")}
+                </label>
+                <div
+                  class="control"
+                  id={"source-token-wrap-" <> (@source_form.params["source"] || "provider")}
+                  phx-update="ignore"
+                >
+                  <input
+                    class="input"
+                    type="password"
+                    name={
+                      if @source_form.params["source"] == "provider",
+                        do: "source[provider_token]",
+                        else: "source[ha_token]"
+                    }
+                    value=""
+                    placeholder={gettext("leave empty to keep the saved token")}
+                    autocomplete="off"
+                  />
+                </div>
+              </div>
+              <%= if @source_form.params["source"] == "ha" do %>
                 <div class="field">
-                  <label class="label">
-                    {if @source_form.params["source"] == "provider",
-                      do: gettext("Provider URL (e.g. http://homeassistant.local:8200)"),
-                      else: gettext("Home Assistant URL (e.g. http://homeassistant.local:8123)")}
-                  </label>
+                  <label class="label">{gettext("Entity prefix (e.g. xpeng_123456)")}</label>
                   <div class="control">
                     <input
                       class="input"
                       type="text"
-                      name={
-                        if @source_form.params["source"] == "provider",
-                          do: "source[provider_url]",
-                          else: "source[ha_url]"
-                      }
-                      value={
-                        if @source_form.params["source"] == "provider",
-                          do: @source_form.params["provider_url"],
-                          else: @source_form.params["ha_url"]
-                      }
-                      placeholder="http://"
+                      name="source[ha_entity_prefix]"
+                      value={@source_form.params["ha_entity_prefix"]}
                     />
                   </div>
-                </div>
-                <div class="field">
-                  <label class="label">
-                    {if @source_form.params["source"] == "provider",
-                      do: gettext("Provider token"),
-                      else: gettext("Home Assistant long-lived token")}
-                  </label>
-                  <div
-                    class="control"
-                    id={"source-token-wrap-" <> (@source_form.params["source"] || "provider")}
-                    phx-update="ignore"
-                  >
-                    <input
-                      class="input"
-                      type="password"
-                      name={
-                        if @source_form.params["source"] == "provider",
-                          do: "source[provider_token]",
-                          else: "source[ha_token]"
-                      }
-                      value=""
-                      placeholder={gettext("leave empty to keep the saved token")}
-                      autocomplete="off"
-                    />
-                  </div>
-                </div>
-                <%= if @source_form.params["source"] == "ha" do %>
-                  <div class="field">
-                    <label class="label">{gettext("Entity prefix (e.g. xpeng_800783)")}</label>
-                    <div class="control">
-                      <input
-                        class="input"
-                        type="text"
-                        name="source[ha_entity_prefix]"
-                        value={@source_form.params["ha_entity_prefix"]}
-                      />
-                    </div>
-                  </div>
-                <% end %>
-              <% else %>
-                <div class="notification is-light">
-                  {gettext(
-                    "The native engine authenticates to XPENG itself. Install the credentials below, then switch the source to this."
-                  )}
                 </div>
               <% end %>
             </div>

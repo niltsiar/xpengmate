@@ -1,7 +1,7 @@
 # Daily EVConduit history sync for XpengMate.
 #
 # The history service is long-running; this only asks it to start a sync. The
-# import itself is idempotent and replaces only the rows it created.
+# import itself is idempotent and changes only the rows it created.
 [Unit]
 Description=XpengMate history sync from EVConduit
 After=docker.service network-online.target

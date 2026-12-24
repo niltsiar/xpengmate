@@ -106,30 +106,10 @@ class XpengDataApi:
 
     # -- pagination ------------------------------------------
 
-    def pages(
-        self,
-        resource: str,
-        *,
-        limit: int | None = None,
-        vin: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        updated_since: str | None = None,
-    ) -> Iterator[dict[str, Any]]:
+    def pages(self, resource: str, *, vin: str | None = None) -> Iterator[dict[str, Any]]:
         cursor: str | None = None
         while True:
-            params: dict[str, Any] = {"cursor": cursor}
-            if limit:
-                params["limit"] = limit
-            if vin:
-                params["vin"] = vin
-            if since:
-                params["since"] = since
-            if until:
-                params["until"] = until
-            if updated_since:
-                params["updated_since"] = updated_since
-            payload = self._request(f"/{resource}", params)
+            payload = self._request(f"/{resource}", {"cursor": cursor, "vin": vin})
             data = payload.get("data") or []
             for item in data:
                 if isinstance(item, dict):
@@ -144,8 +124,8 @@ class XpengDataApi:
             if self.rate_remaining is not None and self.rate_remaining <= 2:
                 time.sleep(self._retry_after_default)
 
-    def collect(self, resource: str, **kwargs: Any) -> list[dict[str, Any]]:
-        items = list(self.pages(resource, **kwargs))
+    def collect(self, resource: str, *, vin: str | None = None) -> list[dict[str, Any]]:
+        items = list(self.pages(resource, vin=vin))
         _LOGGER.info("EVConduit %s: %d rows", resource, len(items))
         return items
 
@@ -168,9 +148,6 @@ class XpengDataApi:
 
     def charge_curves(self, vin: str | None = None) -> list[dict[str, Any]]:
         return self.collect("charge-curve-samples", vin=vin)
-
-    def export_files(self, link_ttl_seconds: int = 900) -> list[dict[str, Any]]:
-        return self.collect("export-files", limit=200, link_ttl_seconds=link_ttl_seconds)
 
 
 def _safe_body(error: urllib.error.HTTPError) -> str:

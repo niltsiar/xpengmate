@@ -888,7 +888,7 @@ msgstr ""
 msgid "Sign in failed, see the logs for details"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:771
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:763
 #, elixir-autogen, elixir-format
 msgid "%{count} drive without export data (exports cover until %{date})"
 msgid_plural "%{count} drives without export data (exports cover until %{date})"
@@ -912,17 +912,17 @@ msgid_plural "Skipped %{count} rows. Valid rows continued."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:440
+#: lib/teslamate_web/live/xpengmate_live/index.ex:364
 #, elixir-autogen, elixir-format
 msgid "%{days} days ago"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:436
+#: lib/teslamate_web/live/xpengmate_live/index.ex:360
 #, elixir-autogen, elixir-format
 msgid "%{hours} h ago"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:432
+#: lib/teslamate_web/live/xpengmate_live/index.ex:356
 #, elixir-autogen, elixir-format
 msgid "%{minutes} min ago"
 msgstr ""
@@ -932,7 +932,7 @@ msgstr ""
 msgid "%{soc}% · %{km} km"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:431
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:423
 #, elixir-autogen, elixir-format
 msgid "A normal EVConduit account uses its API key (History → API in your EVConduit account). The database mode is only for someone who self-hosts EVConduit and holds its Supabase service-role key. Neither is needed if you only use live data plus XPENG export files."
 msgstr ""
@@ -942,7 +942,7 @@ msgstr ""
 msgid "A recent XPENG login failed. Try again later."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:458
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:450
 #, elixir-autogen, elixir-format
 msgid "API base URL"
 msgstr ""
@@ -957,7 +957,7 @@ msgstr ""
 msgid "Car"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:539
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:531
 #, elixir-autogen, elixir-format
 msgid "Car name"
 msgstr ""
@@ -967,22 +967,22 @@ msgstr ""
 msgid "Car state"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:360
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:352
 #, elixir-autogen, elixir-format
 msgid "Charge samples"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:819
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:811
 #, elixir-autogen, elixir-format
 msgid "Charges"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:692
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:684
 #, elixir-autogen, elixir-format
 msgid "Charges: %{added} added, %{skipped} already covered"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:359
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:351
 #, elixir-autogen, elixir-format
 msgid "Charging sessions"
 msgstr ""
@@ -992,43 +992,38 @@ msgstr ""
 msgid "Choose at least one export zip first."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:210
-#, elixir-autogen, elixir-format
-msgid "Credentials installed. The engine is restarting with them."
-msgstr ""
-
 #: lib/teslamate_web/live/car_live/index.html.heex:19
 #, elixir-autogen, elixir-format
 msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:358
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:818
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:350
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:810
 #, elixir-autogen, elixir-format
 msgid "Drives"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:684
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:676
 #, elixir-autogen, elixir-format
 msgid "Drives: %{added} added, %{merged} extended, %{skipped} already covered"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:681
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:673
 #, elixir-autogen, elixir-format
 msgid "Duplicate uploads skipped: %{n}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:407
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:399
 #, elixir-autogen, elixir-format
 msgid "EVConduit API key (normal account — full history)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:413
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:405
 #, elixir-autogen, elixir-format
 msgid "EVConduit database (self-hosted operator only — full history)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:611
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:603
 #, elixir-autogen, elixir-format
 msgid "Email"
 msgstr ""
@@ -1043,17 +1038,7 @@ msgstr ""
 msgid "Enter the email and the password of the XPENG account."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:208
-#, elixir-autogen, elixir-format
-msgid "Entity prefix (e.g. xpeng_800783)"
-msgstr ""
-
-#: lib/teslamate_web/live/xpengmate_live/index.ex:221
-#, elixir-autogen, elixir-format
-msgid "Every file is required: %{keys}"
-msgstr ""
-
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:641
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:633
 #, elixir-autogen, elixir-format
 msgid "Export request status unavailable: %{reason}"
 msgstr ""
@@ -1063,17 +1048,17 @@ msgstr ""
 msgid "Export requested. The job takes a few minutes; this page shows its progress."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:661
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:653
 #, elixir-autogen, elixir-format
 msgid "Export status unavailable: %{reason}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:504
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:496
 #, elixir-autogen, elixir-format
 msgid "Export zip directory"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:737
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:729
 #, elixir-autogen, elixir-format
 msgid "Export zips"
 msgstr ""
@@ -1088,37 +1073,37 @@ msgstr ""
 msgid "Fetching the vehicles from the engine failed: %{reason}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:815
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:807
 #, elixir-autogen, elixir-format
 msgid "File"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:269
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:261
 #, elixir-autogen, elixir-format
 msgid "History from EVConduit (xpengcardata)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:278
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:270
 #, elixir-autogen, elixir-format
 msgid "History service unreachable: %{reason}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:269
+#: lib/teslamate_web/live/xpengmate_live/index.ex:206
 #, elixir-autogen, elixir-format
 msgid "History source saved."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:282
+#: lib/teslamate_web/live/xpengmate_live/index.ex:219
 #, elixir-autogen, elixir-format
 msgid "History sync started; this page refreshes itself."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:161
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:160
 #, elixir-autogen, elixir-format
 msgid "Home Assistant URL (e.g. http://homeassistant.local:8123)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:450
+#: lib/teslamate_web/live/xpengmate_live/index.ex:374
 #, elixir-autogen, elixir-format
 msgid "Home Assistant entities (fallback)"
 msgstr ""
@@ -1128,12 +1113,12 @@ msgstr ""
 msgid "Home Assistant entities (fallback, no provider option needed)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:185
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:184
 #, elixir-autogen, elixir-format
 msgid "Home Assistant long-lived token"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:449
+#: lib/teslamate_web/live/xpengmate_live/index.ex:373
 #, elixir-autogen, elixir-format
 msgid "Home Assistant provider (xpengtoolkit 0.6.16+)"
 msgstr ""
@@ -1143,22 +1128,22 @@ msgstr ""
 msgid "Home Assistant provider (xpengtoolkit 0.6.16+) — recommended"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:402
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:394
 #, elixir-autogen, elixir-format
 msgid "How should history be pulled?"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:715
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:707
 #, elixir-autogen, elixir-format
 msgid "Import log"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:820
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:812
 #, elixir-autogen, elixir-format
 msgid "Imported"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:808
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:800
 #, elixir-autogen, elixir-format
 msgid "Imported export files"
 msgstr ""
@@ -1168,27 +1153,27 @@ msgstr ""
 msgid "Last error"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:671
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:663
 #, elixir-autogen, elixir-format
 msgid "Last import failed"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:670
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:662
 #, elixir-autogen, elixir-format
 msgid "Last import finished"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:645
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:637
 #, elixir-autogen, elixir-format
 msgid "Last request: %{state}, step %{step}, %{message}, finished %{finished_at}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:316
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:308
 #, elixir-autogen, elixir-format
 msgid "Last sync"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:385
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:377
 #, elixir-autogen, elixir-format
 msgid "Last sync log"
 msgstr ""
@@ -1203,42 +1188,37 @@ msgstr ""
 msgid "Live data source"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:12
-#, elixir-autogen, elixir-format
-msgid "Live source, XPENG credentials, and the EVConduit history feed. Changes are applied by restarting the engine (a few seconds)."
-msgstr ""
-
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:39
 #, elixir-autogen, elixir-format
 msgid "Loading engine status…"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:658
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:650
 #, elixir-autogen, elixir-format
 msgid "Loading export status…"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:275
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:267
 #, elixir-autogen, elixir-format
 msgid "Loading history status…"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:586
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:578
 #, elixir-autogen, elixir-format
 msgid "Needs the account of the car owner. The request takes a few minutes. The email and the password are not stored."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:678
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:670
 #, elixir-autogen, elixir-format
 msgid "New files imported: %{n}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:353
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:345
 #, elixir-autogen, elixir-format
 msgid "Newest"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:331
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:323
 #, elixir-autogen, elixir-format
 msgid "Newest data"
 msgstr ""
@@ -1248,7 +1228,7 @@ msgstr ""
 msgid "No GPS position was recorded for this charge, so there is no map."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:706
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:698
 #, elixir-autogen, elixir-format
 msgid "No new rows were needed: everything in these files is already in the database."
 msgstr ""
@@ -1258,12 +1238,12 @@ msgstr ""
 msgid "No vehicle was found when XpengMate started. Once the engine reports your vehicle, reload the vehicle list."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:810
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:802
 #, elixir-autogen, elixir-format
 msgid "None yet."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:635
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:627
 #, elixir-autogen, elixir-format
 msgid "Open this page over HTTPS to request the export."
 msgstr ""
@@ -1273,32 +1253,32 @@ msgstr ""
 msgid "Open this page over HTTPS to request the export: the password must not cross the network in clear."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:515
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:507
 #, elixir-autogen, elixir-format
 msgid "Optional: XPENG export zips joined onto positions for SoC, odometer and range."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:621
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:613
 #, elixir-autogen, elixir-format
 msgid "Password"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:361
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:353
 #, elixir-autogen, elixir-format
 msgid "Positions"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:699
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:691
 #, elixir-autogen, elixir-format
 msgid "Positions enriched: %{n}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:160
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:159
 #, elixir-autogen, elixir-format
 msgid "Provider URL (e.g. http://homeassistant.local:8200)"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:184
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:183
 #, elixir-autogen, elixir-format
 msgid "Provider token"
 msgstr ""
@@ -1308,7 +1288,7 @@ msgstr ""
 msgid "Reachable"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:495
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:487
 #, elixir-autogen, elixir-format
 msgid "Read-only use from this server only. It bypasses row-level security, so treat it as a password."
 msgstr ""
@@ -1318,12 +1298,12 @@ msgstr ""
 msgid "Refresh status"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:628
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:620
 #, elixir-autogen, elixir-format
 msgid "Request export"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:584
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:576
 #, elixir-autogen, elixir-format
 msgid "Request from XPENG"
 msgstr ""
@@ -1333,32 +1313,32 @@ msgstr ""
 msgid "Requesting the export is not configured."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:352
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:344
 #, elixir-autogen, elixir-format
 msgid "Rows"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:347
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:339
 #, elixir-autogen, elixir-format
 msgid "Rows in XPengMate"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:817
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:809
 #, elixir-autogen, elixir-format
 msgid "Samples"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:246
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:238
 #, elixir-autogen, elixir-format
 msgid "Save & apply"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:557
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:549
 #, elixir-autogen, elixir-format
 msgid "Save history source"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:146
+#: lib/teslamate_web/live/xpengmate_live/index.ex:137
 #, elixir-autogen, elixir-format
 msgid "Saved. The engine is restarting on the new source."
 msgstr ""
@@ -1369,52 +1349,52 @@ msgid "Some drives or charges of the import could not be closed, so the import i
 msgstr ""
 
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:50
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:286
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:278
 #, elixir-autogen, elixir-format
 msgid "Source"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:362
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:354
 #, elixir-autogen, elixir-format
 msgid "States"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:697
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:689
 #, elixir-autogen, elixir-format
 msgid "States added: %{n}"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:471
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:463
 #, elixir-autogen, elixir-format
 msgid "Supabase URL"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:483
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:475
 #, elixir-autogen, elixir-format
 msgid "Supabase service-role key"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:561
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:553
 #, elixir-autogen, elixir-format
 msgid "Sync now"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:305
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:297
 #, elixir-autogen, elixir-format
 msgid "Sync running"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:351
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:343
 #, elixir-autogen, elixir-format
 msgid "Table"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:257
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:249
 #, elixir-autogen, elixir-format
 msgid "Test result"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:250
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:242
 #, elixir-autogen, elixir-format
 msgid "Test source"
 msgstr ""
@@ -1449,12 +1429,7 @@ msgstr ""
 msgid "The export request service refused the request."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:221
-#, elixir-autogen, elixir-format
-msgid "The native engine authenticates to XPENG itself. Install the credentials below, then switch the source to this."
-msgstr ""
-
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:533
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:525
 #, elixir-autogen, elixir-format
 msgid "The usable capacity of the pack when new, from its specification, such as 80.5 or 80,5. The field shows the value the service uses: the stored value, else XPENG_USABLE_BATTERY_KWH. Saving the card stores the shown value, so a later change of XPENG_USABLE_BATTERY_KWH applies only after you clear the field. Blank clears it: then XPENG_USABLE_BATTERY_KWH applies when set, else the capacity measured from the exports once 10 drives with a measured capacity exist. Without a capacity and without exports, the drive energy comes from the range, which Dynamic range makes wrong."
 msgstr ""
@@ -1474,17 +1449,17 @@ msgstr ""
 msgid "URL"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:752
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:744
 #, elixir-autogen, elixir-format
 msgid "Up to 12 files at once; each is stored on the history service and imported once."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:762
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:754
 #, elixir-autogen, elixir-format
 msgid "Upload & import"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:578
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:570
 #, elixir-autogen, elixir-format
 msgid "Upload the GDPR export zips XPENG sends you (Data → Export). They are rolling 30-day windows, so uploading several is expected: the importer merges the windows and skips anything already in the database, then fills battery, odometer and range into existing GPS positions."
 msgstr ""
@@ -1499,14 +1474,14 @@ msgstr ""
 msgid "Upstream provider"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:523
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:515
 #, elixir-autogen, elixir-format
 msgid "Usable battery (kWh)"
 msgstr ""
 
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:54
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:230
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:420
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:222
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:412
 #, elixir-autogen, elixir-format
 msgid "VIN"
 msgstr ""
@@ -1516,7 +1491,7 @@ msgstr ""
 msgid "Which source should the engine use?"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:816
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:808
 #, elixir-autogen, elixir-format
 msgid "Window"
 msgstr ""
@@ -1526,17 +1501,12 @@ msgstr ""
 msgid "XOS version"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:451
-#, elixir-autogen, elixir-format
-msgid "XPENG cloud (native engine)"
-msgstr ""
-
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:573
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:565
 #, elixir-autogen, elixir-format
 msgid "XPENG data export files"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:26
+#: lib/teslamate_web/live/xpengmate_live/index.ex:23
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:4
 #: lib/teslamate_web/templates/layout/root.html.heex:115
 #, elixir-autogen, elixir-format
@@ -1553,59 +1523,59 @@ msgstr ""
 msgid "You are using the API key (%{token}) provided by %{url}. It will allow XpengMate to read the vehicle data from its engine."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:452
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:444
 #, elixir-autogen, elixir-format
 msgid "Your EVConduit API key. The versioned data API (/api/v1/xpeng) is cursor-paged, so this imports the account's full history: trips, charging sessions, GPS positions, tyre pressures, charge curves and online/asleep spans."
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:321
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:313
 #, elixir-autogen, elixir-format
 msgid "failed"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:767
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:759
 #, elixir-autogen, elixir-format
 msgid "import running…"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:333
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:325
 #, elixir-autogen, elixir-format
 msgid "in XPengMate database: %{db} days old"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:337
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:329
 #, elixir-autogen, elixir-format
 msgid "in the EVConduit source: %{src} days old"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:447
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:490
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:439
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:482
 #, elixir-autogen, elixir-format
 msgid "leave empty to keep the saved key"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:201
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:200
 #, elixir-autogen, elixir-format
 msgid "leave empty to keep the saved token"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.ex:429
+#: lib/teslamate_web/live/xpengmate_live/index.ex:353
 #, elixir-autogen, elixir-format
 msgid "never"
 msgstr ""
 
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:100
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:310
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:302
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:298
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:290
 #, elixir-autogen, elixir-format
 msgid "not configured"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:319
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:311
 #, elixir-autogen, elixir-format
 msgid "ok"
 msgstr ""
@@ -1615,13 +1585,13 @@ msgstr ""
 msgid "via upstream provider"
 msgstr ""
 
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:440
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:432
 #, elixir-autogen, elixir-format
 msgid "xpengcardata API key"
 msgstr ""
 
 #: lib/teslamate_web/live/xpengmate_live/index.html.heex:96
-#: lib/teslamate_web/live/xpengmate_live/index.html.heex:308
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:300
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr ""
@@ -1634,4 +1604,14 @@ msgstr ""
 #: lib/teslamate_web/live/import_live/index.html.heex:89
 #, elixir-autogen, elixir-format
 msgid "this row and all following rows were not imported because XpengMate already has data from that date on"
+msgstr ""
+
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:207
+#, elixir-autogen, elixir-format
+msgid "Entity prefix (e.g. xpeng_123456)"
+msgstr ""
+
+#: lib/teslamate_web/live/xpengmate_live/index.html.heex:12
+#, elixir-autogen, elixir-format
+msgid "Live source and the EVConduit history feed. Changes are applied by restarting the engine (a few seconds)."
 msgstr ""

@@ -44,6 +44,7 @@ import logging
 import math
 import os
 import sys
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -66,6 +67,7 @@ MAX_SPEED_KMH = 250
 KM_TOLERANCE = 0.5
 PRECISE_LOWER_KM = 1.0
 STALE_END_M = 250
+KM_PER_MILE = 1.609344
 
 GAP_KINDS = ("inserted", "extended_start", "extended_end")
 END_KINDS = ("inserted", "extended_end")
@@ -94,7 +96,7 @@ ADD_CONFIRMED_COLUMNS = (
     " ADD COLUMN IF NOT EXISTS confirmed_end_at timestamp"
 )
 
-#: The advisory lock this job and the export import take before they write drives.
+#: The advisory lock this job, the export import and the EVConduit sync take before they write drives.
 DRIVES_LOCK_KEY = 74_706_013
 
 _SUCCESSOR_QUERIES = (
@@ -116,6 +118,10 @@ _DRIVE_COLUMNS = (
 
 OdometerFetcher = Callable[[datetime, datetime], list[tuple[datetime, str]]]
 LocationFetcher = Callable[[datetime, datetime], list[tuple[datetime, float, float]]]
+
+
+class TokenRefused(RuntimeError):
+    """Home Assistant refused the token. It can ban an address that sends a refused token again."""
 
 
 @dataclass
@@ -160,9 +166,18 @@ def _km(state: Any) -> float | None:
 
 
 def odometer_records(payload: Any) -> list[tuple[datetime, str]]:
-    """(time, state) pairs from a minimal-response history period payload."""
+    """(time, state) pairs, a distance in km, from a minimal-response history period payload.
+
+    Home Assistant records the unit that the user chose for the entity. A minimal response
+    has the attributes of the first and the last row only.
+    """
     rows = payload[0] if payload else []
-    return [(_utc(row["last_changed"]), row["state"]) for row in rows]
+    miles = any((row.get("attributes") or {}).get("unit_of_measurement") == "mi" for row in rows)
+    records = []
+    for row in rows:
+        value = _km(row["state"]) if miles else None
+        records.append((_utc(row["last_changed"]), row["state"] if value is None else str(value * KM_PER_MILE)))
+    return records
 
 
 def location_records(payload: Any) -> list[tuple[datetime, float, float]]:
@@ -652,12 +667,17 @@ def ha_fetchers(
         request = urllib.request.Request(
             url, headers={"Authorization": f"Bearer {settings['ha_token']}"}
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise TokenRefused("Home Assistant refused XPENG_HA_TOKEN (401)") from error
+            raise
 
     def states(entity: str) -> OdometerFetcher:
         def fetch(start: datetime, end: datetime) -> list[tuple[datetime, str]]:
-            return odometer_records(history(entity, start, end, "&minimal_response&no_attributes"))
+            return odometer_records(history(entity, start, end, "&minimal_response"))
 
         return fetch
 

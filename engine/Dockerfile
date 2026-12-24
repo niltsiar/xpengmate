@@ -1,4 +1,4 @@
-# The standalone XPENG engine: XPENG auth + MQTT telemetry in, the
+# The XPENG engine: the telemetry of the Home Assistant integration in, the
 # Tesla-compatible provider API out. It shares no code with xpengmate's Elixir
 # image; the two talk over HTTP on the compose network.
 FROM python:3.12-slim AS base
@@ -18,8 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY xpeng_engine ./xpeng_engine
 
-# The three mTLS files, the tenant and the token file are mounted, never baked.
-# /data is the single mount point: certs/, secrets/ and state/ below it.
+# /data is the single mount point: config/ and state/ below it.
 VOLUME ["/data"]
 
 EXPOSE 8201

@@ -28,7 +28,7 @@ from xpeng_engine.teslamate_mapping import (
     normalise_charge_state,
 )
 
-VIN = "L1NNSGHA3SB800783"
+VIN = "L1NNSGHA0SB123456"
 
 #: How the integration reported a live AC charge on 2026-10-24.
 CHARGING_RAW = {

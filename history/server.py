@@ -10,9 +10,8 @@ Two sources, deliberately different in what they can reach:
 
 * ``supabase`` - EVConduit's own database through PostgREST with a service-role
   key. Complete history, including the GPS logger's positions.
-* ``api`` - EVConduit's public user API with an xpengcardata API key. No
-  pagination exists on that API, so it sees the newest ~200 trips and charges
-  and their per-trip GPS tracks - enough for a recent window, not a backfill.
+* ``api`` - EVConduit's data API with the API key of a normal account. It is
+  paged with a cursor, so it gives the full history too.
 """
 
 from __future__ import annotations
@@ -32,6 +31,7 @@ from typing import Any
 
 import psycopg
 
+import backfill_temperatures
 import battery
 import export_enrich
 import export_import
@@ -275,6 +275,7 @@ class HistoryService:
         self._battery_table_missing_logged = False
         self._no_range_samples_logged = False
         self._drifted_setting_logged: tuple[int, float] | None = None
+        self._ha_token_refused = False
         self._config = read_json(CONFIG_PATH)
         self._session: "aiohttp.ClientSession | None" = None
 
@@ -415,8 +416,17 @@ class HistoryService:
             )
             self._drifted_setting_logged = (car_id, setting_kwh)
 
+    def _stop_using_ha_token(self) -> None:
+        """Keep the refused token of the environment from Home Assistant until the service restarts."""
+        if not self._ha_token_refused:
+            self._ha_token_refused = True
+            _LOGGER.error(
+                "Home Assistant refused XPENG_HA_TOKEN: the drive gap repair and the temperature backfill"
+                " are off until the history service restarts with a valid token"
+            )
+
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
-        while True:
+        while not self._ha_token_refused:
             try:
                 await asyncio.to_thread(
                     repair_drive_gaps.run,
@@ -424,6 +434,9 @@ class HistoryService:
                     repair_settings,
                     str(self.settings.get("vin") or ""),
                 )
+            except repair_drive_gaps.TokenRefused:
+                self._stop_using_ha_token()
+                return
             except Exception:  # noqa: BLE001 - the database or Home Assistant may be down
                 _LOGGER.warning("repairing drive gaps failed", exc_info=True)
             await asyncio.sleep(DRIVE_REPAIR_INTERVAL)
@@ -786,6 +799,9 @@ class HistoryService:
         """
         if not environment.get("XPENG_HA_URL") or not environment.get("XPENG_HA_TOKEN"):
             return
+        if self._ha_token_refused:
+            log.write("=== temperature backfill skipped: Home Assistant refused the token ===\n")
+            return
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -797,7 +813,9 @@ class HistoryService:
             )
             code = await process.wait()
             log.write(f"=== temperature backfill finished ({code}) ===\n")
-            if code != 0:
+            if code == backfill_temperatures.TOKEN_REFUSED_EXIT:
+                self._stop_using_ha_token()
+            elif code != 0:
                 _LOGGER.warning("temperature backfill failed with %s", code)
         except Exception as exc:  # noqa: BLE001
             log.write(f"temperature backfill failed to start: {exc}\n")

@@ -45,7 +45,7 @@ fi
 say "settings page"
 scode="$(curl -s -o /tmp/xpengmate-settings.html -w '%{http_code}' "$BASE/xpengmate")"
 [[ "$scode" == "200" ]] || fail "settings page returned $scode"
-grep -q "XPENG credentials" /tmp/xpengmate-settings.html || fail "settings page rendered without its sections"
+grep -q 'id="source-form"' /tmp/xpengmate-settings.html || fail "settings page rendered without its sections"
 ok "settings page (200)"
 
 say "history service"

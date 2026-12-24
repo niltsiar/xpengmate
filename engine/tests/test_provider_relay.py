@@ -30,7 +30,7 @@ from xpeng_engine.proxy import ProviderProxy
 
 LOCAL_TOKEN = "local-xpengmate-token"
 UPSTREAM_TOKEN = "upstream-provider-token"
-VIN = "L1NNSGHA3SB800783"
+VIN = "L1NNSGHA0SB123456"
 
 
 def build_vehicle() -> dict:
@@ -38,7 +38,7 @@ def build_vehicle() -> dict:
         "id": 1664585520,
         "vehicle_id": 1405951807,
         "vin": VIN,
-        "display_name": "XPENG 800783",
+        "display_name": "XPENG 123456",
         "state": "online",
         "charge_state": {
             "battery_level": 59,
@@ -59,7 +59,7 @@ def build_vehicle() -> dict:
 
 async def make_upstream(session_frames: list[dict]) -> tuple[web.Application, str]:
     async def health(request: web.Request) -> web.Response:
-        return web.json_response({"ok": True, "provider": "fake-xpengtk", "vin_tail": "800783"})
+        return web.json_response({"ok": True, "provider": "fake-xpengtk", "vin_tail": "123456"})
 
     async def products(request: web.Request) -> web.Response:
         if request.headers.get("Authorization") != f"Bearer {UPSTREAM_TOKEN}":

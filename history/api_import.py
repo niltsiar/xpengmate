@@ -18,7 +18,7 @@ import sys
 from datetime import datetime, timezone
 from typing import Any
 
-from import_history import Store, naive_utc
+from import_history import Store, join_export, naive_utc
 from xpeng_api import ApiError, XpengDataApi, build_curve
 
 _LOGGER = logging.getLogger("xpengmate.history.api")
@@ -101,18 +101,9 @@ def run() -> int:
     store = Store(dsn, vin)
     try:
         store.prepare()
-        removed = store.forget(["charging_process", "drive", "position", "state"])
-        _LOGGER.info("Removed %d rows from the previous import", removed)
-        live_drives = store.untracked_drives()
-        live_charges = store.untracked_charge_windows()
-        live_positions = store.untracked_position_dates()
-        windows = store.insert_drives(trips, live_drives)
-        position_times = store.insert_positions(positions, windows, live_positions)
-        created = store.insert_charging_processes(sessions, position_times, live_charges)
-        store.insert_charge_samples(created)
-        store.import_tyre_pressures(tyres)
-        intervals = state_intervals(spans)
-        store.insert_states(intervals)
+        store.merge(trips, sessions, positions, tyres, state_intervals(spans))
+        store.conn.commit()
+        join_export(store, os.environ.get("XPENG_EXPORT_ZIP", ""))
     finally:
         store.close()
     _LOGGER.info("EVConduit data API import complete")

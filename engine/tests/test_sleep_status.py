@@ -24,9 +24,9 @@ from xpeng_engine.sleep_status import MAX_SILENCE_SECONDS, SleepStatus, sibling_
 
 HA_URL = "http://homeassistant.test:8123"
 TOKEN = "test-token"
-POLLING = "sensor.xpeng_800783_polling_status"
-ODOMETER = "sensor.xpeng_800783_odometer"
-BATTERY = "sensor.xpeng_800783_battery"
+POLLING = "sensor.xpeng_123456_polling_status"
+ODOMETER = "sensor.xpeng_123456_odometer"
+BATTERY = "sensor.xpeng_123456_battery"
 
 
 class _Response:

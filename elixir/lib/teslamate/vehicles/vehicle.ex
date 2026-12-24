@@ -451,7 +451,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
               car_id: data.car.id
             )
 
-            {:keep_state, data, [broadcast_fetch(false), schedule_fetch(0, data)]}
+            {:keep_state, data, [broadcast_fetch(false), schedule_fetch(1, data)]}
 
           # Handle fetch of vehicle_data
           {%Vehicle{

@@ -47,6 +47,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
+from .sleep_status import MAX_SILENCE_SECONDS
 from .teslamate_mapping import (
     Telemetry,
     as_float,
@@ -60,7 +61,6 @@ from .teslamate_mapping import (
     km_to_miles,
     position,
     shift_state,
-    snapshot_from_coordinator,
     stable_ids,
     stream_value,
     tesla_vehicle_state,
@@ -326,10 +326,11 @@ class TeslaMateProvider:
         car = self._cars.setdefault(snapshot.vin, _CarState.for_vin(snapshot.vin))
         now = snapshot.now_ms or int(time.time() * 1000)
 
-        # Strictly increasing: TeslaMate discards a fetch whose drive_state
-        # timestamp goes backwards, and a live stream frame must never appear
-        # older than the last poll's.
-        timestamp = max(now, car.last_timestamp_ms + 1, snapshot.data_ms or 0)
+        # During a drive or a charge the time of the car's own data, so that TeslaMate
+        # dates the end of a lost drive with the last frame. Never backwards: TeslaMate
+        # discards a fetch whose drive_state timestamp does.
+        active = shift_state(snapshot.raw) in ("D", "R", "N") or is_charging(snapshot.raw)
+        timestamp = max((active and snapshot.data_ms) or now, car.last_timestamp_ms)
         car.last_timestamp_ms = timestamp
 
         raw = snapshot.raw or {}
@@ -337,6 +338,11 @@ class TeslaMateProvider:
         longitude = as_float(dig(raw, "interval", "drive", "longitude"))
         if latitude is not None and longitude is not None:
             car.last_latitude, car.last_longitude = latitude, longitude
+
+        data_age_seconds = snapshot.data_age_seconds
+        if data_age_seconds is None and snapshot.data_ms:
+            data_age_seconds = max(0.0, (now - snapshot.data_ms) / 1000.0)
+        snapshot = replace(snapshot, data_age_seconds=data_age_seconds)
 
         charging = self._effective_charging(snapshot, car)
 
@@ -346,15 +352,6 @@ class TeslaMateProvider:
             fallback_latitude=car.last_latitude,
             fallback_longitude=car.last_longitude,
             force_charging=True if charging else None,
-            data_age_seconds=(
-                snapshot.data_age_seconds
-                if snapshot.data_age_seconds is not None
-                else (
-                    max(0.0, (now - snapshot.data_ms) / 1000.0)
-                    if snapshot.data_ms
-                    else None
-                )
-            ),
         )
 
     def _effective_charging(self, snapshot: Telemetry, car: _CarState) -> bool:
@@ -364,6 +361,9 @@ class TeslaMateProvider:
         at the car's inlet, highest value so far, 0 included), or None while the
         car has not sent the field in the session.
         """
+        if _signal_lost(snapshot):
+            car.charging = False
+            return False
         now = snapshot.now_ms / 1000.0
         raw = snapshot.raw or {}
         evidence = is_charging(raw)
@@ -424,11 +424,14 @@ class TeslaMateProvider:
             # car (there is nothing to wake with) or write a first position at the
             # fall-back (0, 0); offline is the honest answer until telemetry comes.
             return "offline"
+        driving = shift_state(snapshot.raw) in ("D", "R", "N")
+        if _signal_lost(snapshot) and (driving or is_charging(snapshot.raw)):
+            return "offline"
         return tesla_vehicle_state(
             data_age_seconds=snapshot.data_age_seconds,
             mqtt_connected=snapshot.mqtt_connected,
             charging=bool(snapshot.force_charging),
-            driving=shift_state(snapshot.raw) in ("D", "R", "N"),
+            driving=driving,
         )
 
     def _streams(self, snapshot: Telemetry) -> bool:
@@ -631,6 +634,12 @@ class TeslaMateProvider:
                 _LOGGER.debug("stream heartbeat failed", exc_info=True)
 
 
+def _signal_lost(snapshot: Telemetry) -> bool:
+    """Whether the last frame is too old to say what the car does now."""
+    age = snapshot.data_age_seconds
+    return age is not None and age > MAX_SILENCE_SECONDS
+
+
 def _site_port(site: Any, fallback: int) -> int:
     """The port a ``TCPSite`` actually bound (tests bind port 0)."""
     server = getattr(site, "_server", None)
@@ -657,36 +666,3 @@ def _not_found() -> Any:
         {"error": "not_found", "error_description": "Unknown vehicle"},
         status=404,
     )
-
-
-# ── Home Assistant wiring ───────────────────────────────────
-
-
-async def async_start_teslamate_provider(
-    coordinator: Any, options: ProviderOptions
-) -> TeslaMateProvider | None:
-    """Start the provider for one config entry, or log and return None.
-
-    A failure to bind (a port already in use, most likely a second entry with
-    the same setting) must not take the whole integration down: the vehicle
-    itself works fine without TeslaMate.
-    """
-
-    class _CoordinatorSource:
-        def snapshots(self) -> Sequence[Telemetry]:
-            return [snapshot_from_coordinator(coordinator)]
-
-        def add_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
-            return coordinator.async_add_listener(callback)
-
-    provider = TeslaMateProvider(_CoordinatorSource(), options)
-    try:
-        await provider.async_start()
-    except Exception:  # noqa: BLE001 - see docstring
-        _LOGGER.error(
-            "Could not start the TeslaMate provider on port %s",
-            options.port,
-            exc_info=True,
-        )
-        return None
-    return provider

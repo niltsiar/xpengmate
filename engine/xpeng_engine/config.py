@@ -1,17 +1,21 @@
-"""Engine configuration, entirely from environment variables.
+"""Engine configuration from environment variables.
 
-The engine is a container: one car, one config, no UI. Everything that differs
-between installs is an environment variable, and everything that has a sane
-default does.
+The engine is a container for one car. Everything that differs between installs
+is an environment variable; ``runtime`` puts the choices of the settings page on top.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
+
+SOURCES = ("provider", "ha")
+#: Still found in the .env or the runtime file of an install. The engine starts
+#: with it, so that the settings page can set another source.
+REMOVED_SOURCE = "xpeng"
 
 
 def _env(name: str, default: str = "") -> str:
@@ -51,32 +55,15 @@ class Config:
     # -- what to log ------------------------------------------------
     vin: str = ""
 
-    # -- where the secrets are --------------------------------------
-    cert_dir: str = "/data/certs"
-    tenant_file: str = "/data/secrets/xpeng_tenant.json"
-    token_file: str = "/data/secrets/xpeng_tokens.json"
-    state_dir: str = "/data/state"
-
-    # -- XPENG cloud ------------------------------------------------
-    mqtt_server: str = "iot-app-global.xiaopeng.com:8885"
-    scan_interval: float = 60.0
-    parked_scan_interval: float = 900.0
-    rest_interval: float = 300.0
-    ota_interval: float = 3600.0
-    watchdog_interval: float = 15.0
-    silence_timeout: float = 300.0
-    token_refresh_margin: float = 900.0
-
     # -- the Tesla-compatible server TeslaMate/xpengmate talks to ----
     provider_bind: str = "0.0.0.0"
     provider_port: int = 8201
     provider_token: str = ""
 
     # -- data source ------------------------------------------------
-    #: "xpeng"    - authenticate to XPENG's cloud directly (native engine)
     #: "provider" - relay a Tesla-compatible XPENG provider (xpengtoolkit 0.6.16+)
     #: "ha"       - read live telemetry from an XPENG integration's entities
-    source: str = "xpeng"
+    source: str = "provider"
     #: The upstream provider the relay mode points at (usually the integration's
     #: own provider, e.g. http://homeassistant.local:8200).
     upstream_url: str = ""
@@ -86,7 +73,7 @@ class Config:
     ha_entity_prefix: str = ""
     #: Optional Home Assistant sensor used for the outside temperature instead
     #: of the provider's own weather value (e.g.
-    #: sensor.xpeng_800783_weather_at_vehicle).
+    #: sensor.xpeng_123456_weather_at_vehicle).
     outside_temp_entity: str = ""
     #: How long (seconds) a parked car with no fresh telemetry is still reported
     #: as "online" to the app. The provider's own threshold is two hours, which
@@ -112,9 +99,8 @@ class Config:
     runtime_file: str = "/data/config/engine.json"
 
     # -- boot policy ------------------------------------------------
-    #: Serve the Tesla-compatible API even when the XPENG credentials are not
-    #: installed yet. The car reports ``offline``; nothing is invented. This is
-    #: how the stack is brought up before the mTLS material is mounted.
+    #: Start with an incomplete configuration, so that the settings page can
+    #: complete it. The car reports ``offline``; nothing is invented.
     allow_offline: bool = False
 
     # -- simulation (no XPENG connection; replays recorded telemetry) --
@@ -130,74 +116,61 @@ class Config:
     status_file: str = "/data/state/status.json"
     log_level: str = "INFO"
 
-    def validate(self) -> None:
-        problems: list[str] = []
-        if self.source not in ("xpeng", "provider", "ha"):
-            problems.append(f"XPENG_SOURCE must be xpeng, provider or ha (got {self.source!r})")
+    def source_problems(self) -> list[str]:
+        """What keeps the selected source from starting."""
+        if self.simulate:
+            if not self.simulate_file:
+                return ["XPENG_SIMULATE_FILE is required in simulate mode"]
+            return []
+        if self.source == REMOVED_SOURCE:
+            return [
+                "the direct XPENG source (XPENG_SOURCE=xpeng) no longer exists; "
+                "set XPENG_SOURCE to provider or ha, or choose the source on the settings page"
+            ]
+        if self.source not in SOURCES:
+            return [f"XPENG_SOURCE must be provider or ha (got {self.source!r})"]
         if self.source == "provider":
-            if not self.upstream_url:
-                problems.append(
-                    "XPENG_PROVIDER_UPSTREAM_URL is required when XPENG_SOURCE=provider"
-                )
-            if not self.upstream_token:
-                problems.append(
-                    "XPENG_PROVIDER_UPSTREAM_TOKEN is required when XPENG_SOURCE=provider"
-                )
-        if self.source == "ha":
-            if not self.ha_url:
-                problems.append("XPENG_HA_URL is required when XPENG_SOURCE=ha")
-            if not self.ha_token:
-                problems.append("XPENG_HA_TOKEN is required when XPENG_SOURCE=ha")
-            if not self.ha_entity_prefix:
-                problems.append(
-                    "XPENG_HA_ENTITY_PREFIX is required when XPENG_SOURCE=ha "
-                    "(e.g. xpeng_800783)"
-                )
-        if self.allow_offline:
-            return
-        if not self.simulate:
-            if not self.vin:
-                problems.append("XPENG_VIN is required in live mode")
-            if self.source == "xpeng":
-                # The native source is the only one that needs XPENG's own
-                # credentials; the Home Assistant source has none of its own.
-                for label, path in (
-                    ("XPENG_CERT_DIR", self.cert_dir),
-                    ("XPENG_TENANT_FILE", self.tenant_file),
-                    ("XPENG_TOKEN_FILE", self.token_file),
-                ):
-                    if not os.path.isfile(path) and not os.path.isdir(path):
-                        problems.append(f"{label} does not exist: {path}")
-            if len(self.provider_token) < 8:
-                problems.append(
-                    "XPENG_PROVIDER_TOKEN must be set (at least 8 characters); "
-                    "xpengmate sends it as TOKEN and every provider route needs it"
-                )
-        if self.simulate and not self.simulate_file:
-            problems.append("XPENG_SIMULATE_FILE is required in simulate mode")
-        if problems:
-            raise ConfigError("; ".join(problems))
+            required = {
+                "XPENG_PROVIDER_UPSTREAM_URL": self.upstream_url,
+                "XPENG_PROVIDER_UPSTREAM_TOKEN": self.upstream_token,
+            }
+        else:
+            required = {
+                "XPENG_VIN": self.vin,
+                "XPENG_HA_URL": self.ha_url,
+                "XPENG_HA_TOKEN": self.ha_token,
+                "XPENG_HA_ENTITY_PREFIX (e.g. xpeng_123456)": self.ha_entity_prefix,
+            }
+        return [
+            f"{name} is required when XPENG_SOURCE={self.source}"
+            for name, value in required.items()
+            if not value
+        ]
+
+    def validate(self) -> list[str]:
+        """Return the problems the engine can start with; raise for the others."""
+        problems = self.source_problems()
+        removed = not self.simulate and self.source == REMOVED_SOURCE
+        if not self.simulate and self.source == "provider" and not self.vin:
+            problems.append("XPENG_VIN is required when XPENG_SOURCE=provider")
+        blocking = [] if self.allow_offline or removed else list(problems)
+        if len(self.provider_token) < 8:
+            blocking.append(
+                "XPENG_PROVIDER_TOKEN must be set (at least 8 characters); "
+                "xpengmate sends it as TOKEN and every provider route needs it"
+            )
+        if blocking:
+            raise ConfigError("; ".join(blocking))
+        return problems
 
 
 def load_config() -> Config:
     return Config(
         vin=_env("XPENG_VIN"),
-        cert_dir=_env("XPENG_CERT_DIR", "/data/certs"),
-        tenant_file=_env("XPENG_TENANT_FILE", "/data/secrets/xpeng_tenant.json"),
-        token_file=_env("XPENG_TOKEN_FILE", "/data/secrets/xpeng_tokens.json"),
-        state_dir=_env("XPENG_STATE_DIR", "/data/state"),
-        mqtt_server=_env("XPENG_MQTT_SERVER", "iot-app-global.xiaopeng.com:8885"),
-        scan_interval=_env_float("XPENG_SCAN_INTERVAL", 60.0),
-        parked_scan_interval=_env_float("XPENG_PARKED_SCAN_INTERVAL", 900.0),
-        rest_interval=_env_float("XPENG_REST_SCAN_INTERVAL", 300.0),
-        ota_interval=_env_float("XPENG_OTA_SCAN_INTERVAL", 3600.0),
-        watchdog_interval=_env_float("XPENG_WATCHDOG_INTERVAL", 15.0),
-        silence_timeout=_env_float("XPENG_SILENCE_TIMEOUT", 300.0),
-        token_refresh_margin=_env_float("XPENG_TOKEN_REFRESH_MARGIN", 900.0),
         provider_bind=_env("XPENG_PROVIDER_BIND", "0.0.0.0"),
         provider_port=_env_int("XPENG_PROVIDER_PORT", 8201),
         provider_token=_env("XPENG_PROVIDER_TOKEN"),
-        source=_env("XPENG_SOURCE", "xpeng").lower() or "xpeng",
+        source=_env("XPENG_SOURCE").lower() or "provider",
         upstream_url=_env("XPENG_PROVIDER_UPSTREAM_URL"),
         upstream_token=_env("XPENG_PROVIDER_UPSTREAM_TOKEN"),
         admin_bind=_env("XPENG_ADMIN_BIND", "0.0.0.0"),

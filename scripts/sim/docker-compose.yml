@@ -39,7 +39,7 @@ services:
     image: xpengmate-engine:local
     restart: "no"
     environment:
-      - XPENG_VIN=L1NNSGHA3SB800783
+      - XPENG_VIN=L1NNSGHA0SB123456
       - XPENG_PROVIDER_PORT=8201
       - XPENG_PROVIDER_TOKEN=sim-provider-token
       - XPENG_SIMULATE=true
