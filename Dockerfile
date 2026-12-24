@@ -1,4 +1,8 @@
-FROM elixir:1.20.4-otp-29 AS builder
+# The digest pins the tag's multi-platform index; Docker pulls by digest
+# alone, so update tag and digest together. Get the digest with either:
+#   nix shell nixpkgs#crane -c crane digest elixir:1.20.5-otp-29
+#   docker buildx imagetools inspect elixir:1.20.5-otp-29  (Digest: line)
+FROM elixir:1.20.5-otp-29@sha256:236299437b11381a951b01fb245507e3cd183e387b06096184aef3ded823b854 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -41,10 +45,16 @@ COPY elixir/priv/gettext priv/gettext
 COPY grafana/dashboards ../grafana/dashboards
 COPY VERSION ../VERSION
 COPY NOTICE LICENSE ../
-RUN mix compile
+# The commit shown next to the version: a full commit hash, optionally with
+# -dirty. .git stays outside the build context, so without this argument the
+# version shows "unknown"; an invalid value fails the build. Declared this
+# late so that a new commit keeps the layers above cached. The compose
+# file passes an empty value when it is not set, so empty counts as unset.
+ARG TESLAMATE_REVISION
+RUN [ -n "$TESLAMATE_REVISION" ] || unset TESLAMATE_REVISION; mix compile
 
 COPY elixir/config/runtime.exs config/runtime.exs
-RUN mix release --path /opt/built
+RUN [ -n "$TESLAMATE_REVISION" ] || unset TESLAMATE_REVISION; mix release --path /opt/built
 
 # Read-only here: --chmod on the final COPY would also apply to the directory
 # it creates and lock out the runtime user.

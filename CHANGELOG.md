@@ -1,5 +1,189 @@
 # Changelog
 
+## [4.6.1] - 2026-12-24
+
+TeslaMate 4.6.0 with the energy rules of XpengMate. The section [4.6.0] below lists what comes from TeslaMate.
+
+### Before you upgrade
+
+- A migration adds one column to `car_settings`. Version 4.5.18 ignores it, so the database needs no change when you go back
+- Keep a copy of the `xpengmate-grafana-data` volume, and tag your images before you build: Grafana 13.4.1 migrates its own database, and the build replaces the `:local` images
+- Home Assistant names newly discovered entities after your car, for example `sensor.<car name>_state` instead of `sensor.tesla_state`. Entities that it already knows keep their IDs
+
+### Changes to the TeslaMate release
+
+- The Efficiency Trend and Consumption by Speed panels of the Efficiency dashboard take the energy of a drive from the battery (`xpengmate_drive_kwh`), in kWh/100 km, not from the range drop
+- The settings page has no "Usable Capacity When New" field. The usable capacity stays in the history card or `XPENG_USABLE_BATTERY_KWH`, because the drive energy, the charge energy and Battery Health read it from there. The introduction of [4.6.0] below does not apply here
+- The history service looks up addresses on `NOMINATIM_API_HOST` too, and `docker-compose.yml` passes the variable to both services
+- The settings page shows the commit next to the version. `scripts/deploy.sh` passes it to the build; for your own `docker compose build`, set `TESLAMATE_REVISION` to the full commit hash, or the page shows "unknown"
+- A form field or a JSON body can hold 1 MB, not 512 MB. The limit for the export zips stays at 512 MB per upload
+
+### Dependencies
+
+- Elixir 1.20.5 (CVE-2026-109821, CVE-2026-115274)
+- Grafana image renderer 5.12.15
+- `dataact`: Node 22.24.0, Playwright 1.66.1 with Chromium 161
+- `engine` and `history`: minimum versions of `cryptography`, `aiohttp`, `paho-mqtt` and `psycopg` raised to the tested releases
+- Website: `postcss-selector-parser` 7.2.1 and `domutils` 4.1.2, from TeslaMate (#6127, #6129)
+
+## [4.6.0] - 2026-12-23
+
+One of your most requested features is here: TeslaMate now saves the battery capacity your car had when new, for each car. Enter it once on the settings page, and Battery Health always shows the degradation against it. It is the only value you need: the range when new is calculated from it. Until you enter it, the dashboard estimates both from your charges as before.
+
+TeslaMate stores the data point at which a drive or charge starts or ends as one position. This reduces database writes and makes the speed histogram on Drive Stats, the elevation summary on Drive Details and the consumption on Charging Stats, Efficiency, Statistics and Trip correct.
+
+Incomplete Charges, Battery Health, Charge Details and the charging values on Overview load much faster, especially with a large database or several cars.
+
+The Efficiency dashboard now shows how your consumption develops over time, how it depends on your speed and how much you have charged. We use the latest Grafana (13.4.1) with its security fixes.
+PostgreSQL 19 is officially supported ([upgrade guide](https://docs.teslamate.org/docs/maintenance/upgrading_postgres)).
+An import no longer stops at data TeslaMate cannot save, but skips and lists it.
+
+**Note for Home Assistant users:** Home Assistant now names newly discovered entities after your car, for example `sensor.<car name>_state` instead of `sensor.tesla_state`. Entities it already knows keep their IDs. If you set up discovery anew, check the IDs in your dashboards, automations and scripts.
+
+**Note for NixOS users:** With Grafana 13.2 or later, the [NixOS module](https://docs.teslamate.org/docs/installation/nixos) now makes Grafana load only the plugins listed in `services.grafana.declarativePlugins`. If you installed plugins by hand, add them there.
+
+To make your TeslaMate experience even better, we have made 120 improvements.
+
+Enjoy, and happy holidays!
+
+### New features
+
+- feat: show the commit next to the version in the settings and the log, for example 4.5.0 (abcd123), so a build of a branch is recognizable without a version change (#5994 - @JakobLichterfeld)
+- feat(nix): default new installations to the PostgreSQL version NixOS picks for their stateVersion, while existing installations keep PostgreSQL 17 (#6024 - @JakobLichterfeld)
+- feat(geocoder): look up addresses on your own Nominatim server with NOMINATIM_API_HOST (#6026 - @gridpin-reserve)
+- feat: store the usable battery capacity when new per car on the settings page, so the Battery Health dashboard no longer shares it between all cars and calculates the range when new from it (#6059, #6126 - @jmtatsch, @JakobLichterfeld)
+
+### Improvements and bug fixes
+
+- feat: officially support PostgreSQL 19 (#5982 - @swiffer)
+- fix(vehicle): broadcast the summary on every poll while an update is installing, so the installation progress on MQTT no longer stays stale (#5985 - @JakobLichterfeld, @luvs01)
+- feat: use Grafana 13.3.2 (#6001 - @swiffer)
+- fix(mqtt): let Home Assistant name the discovered entities (#6000 - @nebhale)
+- fix(nix): install Grafana's PostgreSQL data source plugin declaratively, as Grafana no longer bundles it since 13.2 and every dashboard failed with "Datasource TeslaMate was not found" on NixOS 26.11 (#6044 - @JakobLichterfeld)
+- fix(import): keep the first data point of an import and after every wake-up, so imported drives and states no longer start late (#6060 - @JakobLichterfeld)
+- fix(import): skip and list a row, drive or charge with a value TeslaMate cannot save instead of stopping the import (#6062 - @JakobLichterfeld)
+- fix(import): no longer skip rows whose text looks like a number, such as a trim badging of 85 (#6062 - @JakobLichterfeld)
+- fix(import): close a drive and complete a charge that is still running when the import completes, fails or is interrupted, so they carry the dates of their first and last data point (#6068 - @JakobLichterfeld)
+- fix(import): remove a drive or charge still running when the import ends that TeslaMate cannot save, such as one lasting more than 23 days, and list it with the skipped rows, so you see what the import removed (#6068 - @JakobLichterfeld)
+- fix(import): keep an import incomplete while a drive or charge still running at its end cannot be closed, and retry closing it when TeslaMate restarts, so a complete import leaves no drive or charge open (#6068 - @JakobLichterfeld)
+- fix(vehicle): give a drive or charge the date of its first data point as soon as it starts, so the dashboards show its actual start while it is still running (#6069 - @JakobLichterfeld)
+- fix(import): keep the data point at which the car falls asleep or goes offline, so imported asleep and offline states start at that point and a single offline data point is no longer lost (#6072 - @JakobLichterfeld)
+- fix(vehicle): log the data point at which a drive or charge starts or ends as one position, which reduces database writes and makes the speed histogram on Drive Stats, the elevation summary on Drive Details and the consumption on Charging Stats, Efficiency, Statistics and Trip correct (#6073 - @JakobLichterfeld)
+- fix(charging): when the charger switches between single and three phases during a session, determine the phase count per reported value, so energy used and the phases and power on Charge Details are right for each part (#6071 - @xxxarmitagexxx)
+- fix(import): list the row from which the import leaves out data because TeslaMate already has data from that date on, and explain what discarding an interrupted import means for the next import (#6079 - @JakobLichterfeld)
+- fix(nix): let the backup, restore and delete scripts work with any database role name and with an external database server, and restore in a single transaction (#6082 - @JakobLichterfeld)
+- fix(vehicle): no longer send a second request to the Tesla API when the stream reports the car as inactive while logging is suspended and a request is still running or Tesla asks to wait (Retry-After), so TeslaMate no longer processes an older answer after a newer one and keeps to Tesla's rate limit (#6087 - @JakobLichterfeld)
+- fix(vehicle): no longer end a drive when an answer from the Tesla API shows the car in park at a moment after which the stream already showed it driving again, such as a short stop at a barrier, so the drive is no longer split in two (#6090 - @JakobLichterfeld)
+- fix(vehicle): start a charge that TeslaMate infers from range gained while the car was offline after a drive at the drive's newest position instead of the one stored last, which can be older (#6090 - @JakobLichterfeld)
+- fix(vehicle): with streaming, a charge that TeslaMate infers after the car charged without a connection right after a drive, such as in an underground garage, no longer starts before the drive ends, so the car no longer appears to charge while still driving (#6092 - @JakobLichterfeld)
+- fix(vehicle): no longer stay in "trying to sleep" for hours and miss drives when the stream stops delivering data, for example because Tesla's stream server keeps reporting the car as disconnected or sends garbled data (#6106 - @JakobLichterfeld)
+- fix(vehicle): with streaming, no longer record drives with less detail after service mode began during a drive, until the car has slept once (#6106 - @JakobLichterfeld)
+- feat: use Grafana 13.4.1 (#6124 - @JakobLichterfeld)
+
+#### Build, CI, internal
+
+- ci: build PR images from the head of the pull request instead of GitHub's merge commit, so they hold exactly the branch under test (#5994 - @JakobLichterfeld)
+- build(deps): update flake.lock (#5984)
+- build(treefmt): no longer simplify shell scripts with shfmt, as the updated treefmt-nix does (#5984 - @JakobLichterfeld)
+- ci: add result gates as the required checks of DevOps and GHCR build (#6002 - @JakobLichterfeld)
+- ci: drop the unused packages write permission from the DevOps workflow (#6002 - @JakobLichterfeld)
+- ci: fail the result gates for held-back runs only on pull requests (#6003 - @JakobLichterfeld)
+- fix(ci): download the per-platform digests directly in the merge action, so that it no longer fails to find a just-uploaded artifact (#6004 - @JakobLichterfeld)
+- ci: resolve the zizmor findings, so that workflow steps can neither run code from the workspace nor reach credentials and permissions they do not need (#6007 - @JakobLichterfeld)
+- ci: audit the GitHub Actions setup with zizmor in DevOps, so that new insecure workflow patterns fail CI before they reach main (#6007 - @JakobLichterfeld)
+- ci: scope workflow permissions to jobs, drop unused ones, document the rest and name all jobs for zizmor's pedantic audits (#6015 - @JakobLichterfeld)
+- ci: cancel superseded runs in the image build, stale, flake-lock and cache cleanup workflows and queue the GHCR purge instead of dropping runs (#6017 - @JakobLichterfeld)
+- ci: drop the unused workflow_call trigger from the Docker publish and GHCR purge workflows (#6017 - @JakobLichterfeld)
+- build: pin the Elixir and Grafana base images by digest (#6019 - @JakobLichterfeld)
+- ci: clean up untagged GHCR images on a daily schedule instead of on every closed pull request, so that package-wide cleanup no longer depends on unrelated pull requests closing (#6020, #6021 - @JakobLichterfeld)
+- build(deps): update flake.lock (#6018)
+- build(deps): bump finch from 0.24.0 to 0.25.0 in /elixir (#6008)
+- build(deps): bump clap from 4.6.7 to 4.6.9 in /rust (#6010)
+- build(deps): bump localize_web from 1.3.1 to 1.4.0 in /elixir (#6011)
+- build(deps-dev): bump sass from 1.108.1 to 1.108.2 in /elixir/assets (#6012)
+- build(deps): bump @geoman-io/leaflet-geoman-free from 2.20.6 to 2.20.8 in /elixir/assets (#6013)
+- build(deps): bump postgrex from 0.22.4 to 0.23.0 in /elixir (#6029)
+- build(deps): bump the actions-deps group across 2 directories with 2 updates (#6030)
+- build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /website (#6031)
+- build(deps): bump leaflet-control-geocoder from 4.0.0 to 42.0.0 in /elixir/assets (#6009)
+- build(deps): bump http-proxy-middleware from 2.0.10 to 2.0.12 in /website (#6032)
+- build(deps): bump terser from 5.46.1 to 5.51.4 in /website (#6033)
+- build(deps): bump ws from 8.21.0 to 8.23.1 in /website (#6034)
+- build(assets): resolve the Phoenix JavaScript clients from the mix deps instead of linking them through npm, so package-lock.json no longer keeps a second, stale copy of their versions (#6036 - @JakobLichterfeld)
+- build(nix): build with nixpkgs 26.11, since 26.05 reaches its end of life on 3 December 2026 (#6023 - @gileri, @JakobLichterfeld)
+- sec(deps): add websocket-driver override at version 0.8.3 in /website (#6039 - @JakobLichterfeld)
+- ci: check in the NixOS module test that Grafana's TeslaMate data source reaches the database (#6044 - @JakobLichterfeld)
+- ci: update the Grafana PostgreSQL data source plugin weekly by pull request (#6044 - @JakobLichterfeld)
+- build(deps): bump ecto_sql from 3.14.0 to 3.15.0 in /elixir, and omit the ignored `nul` column option so a fresh database migrates (#6027 - @swiffer)
+- build(deps): update flake.lock (#6046)
+- build(nix): pin the devenv PostgreSQL to 19, since nixpkgs 26.11 moved the unversioned alias to 18 (#6050 - @JakobLichterfeld)
+- test(characterization): replay the import end to end from its CSV files (#6058 - @JakobLichterfeld)
+- test(characterization): pin that the poll ending a drive is stored as two positions (#6058 - @JakobLichterfeld)
+- ci: lint the GitHub Actions workflows with actionlint in the linting job, so that workflow errors fail CI before they reach main (#6065 - @JakobLichterfeld)
+- ci(typos): spell-check with the typos version from nixpkgs, pinned by flake.lock, instead of the typos action, and provide typos in the devenv shell, so that local checks find the same spelling errors as CI (#6067 - @JakobLichterfeld)
+- test(grafana): fail CI when a dashboard query tests the drive_id of an adjacent position for null instead of comparing it with the position's own, so the step between two drives cannot count as driving (#6074 - @JakobLichterfeld)
+- build(deps): bump localize from 1.11.0 to 1.12.1 and localize_web from 1.4.0 to 1.7.0 in /elixir (#6051 - @swiffer)
+- ci: author the weekly Grafana PostgreSQL data source update as github-actions[bot] instead of whoever last changed the workflow's schedule (#6078 - @JakobLichterfeld)
+- build(deps): update grafana-postgresql-datasource (#6076)
+- build(deps): update flake.lock (#6077)
+- build(deps): bump clap from 4.6.9 to 4.6.10 in /rust (#6037)
+- refactor(vehicle): drop two clauses that can never match: a `models2` car type is already identified as Model S by the `models` clause, and the drive timestamp of the last response is never a DateTime (#6083 - @JakobLichterfeld)
+- fix(nix): let `devenv test` run `mix ci` in `elixir/` after waiting for the devenv database, so it runs the same Elixir checks as CI instead of failing with "Could not find a Mix.Project" (#6084 - @JakobLichterfeld)
+- build(nix): fetch the Elixir dependencies silently when the devenv shell loads and show the output only if fetching fails (#6085 - @JakobLichterfeld)
+- build(nix): rebuild the devenv shell in direnv when a flake module in `nix/flake-modules/` changes, so the shell no longer stays on an outdated configuration (#6086 - @JakobLichterfeld)
+- ci: pin the OSV-Scanner reusable workflows to the v2.7.1 release commit instead of an untagged commit, so the pin matches a published release (#6088 - @JakobLichterfeld)
+- test(vehicle): assert in unit tests how a poll older than the drive's newest stream position is handled, so a regression fails CI even if the goldens are re-recorded (#6095 - @JakobLichterfeld)
+- build(deps): bump semver from 6.3.1 to 6.3.2 in /website (#6098)
+- test(characterization): pin the order of a drive's positions with the same date (#6100 - @JakobLichterfeld)
+- feat(rust): port the Vampire Drain, Drives and close_drive queries with sqlx (#5881 - @JakobLichterfeld)
+- ci(rust): run the Rust tests that need a database and the sqlx query cache check against a database that the Ecto migrations set up (#5881 - @JakobLichterfeld)
+- refactor(rust): confine sqlx to the database layer `db`, so replacing the driver changes one module: the queries take a `db::Pool`, fail with `db::Error` and return no sqlx types (#5881 - @JakobLichterfeld)
+- build(deps): update flake.lock (#6101)
+- sec(deps): bump postgrex from 0.23.0 to 0.23.1 (#6102 - @JakobLichterfeld)
+- build(deps): bump the actions-deps group across 2 directories with 2 updates (#6119)
+- build(deps): bump tokio from 1.54.1 to 1.54.2 in /rust (#6109)
+- build(deps): bump tracing from 0.1.44 to 0.1.45 in /rust (#6110)
+- build(deps): bump jiff from 1.0.3 to 1.1.1 in /rust (#6113)
+- build(deps): bump tracing-subscriber from 0.3.23 to 0.3.24 in /rust (#6112)
+- build(deps-dev): bump sass from 1.108.2 to 1.109.0 in /elixir/assets (#6111)
+- build(deps): bump phoenix_live_view from 1.2.15 to 1.2.17 in /elixir (#6108)
+- build(deps): bump phoenix_ecto from 4.7.0 to 4.7.1 in /elixir (#6116)
+- build(deps): bump http-cache-semantics from 4.2.0 to 4.3.0 in /website (#6120)
+- build(deps): bump nimble_csv from 1.3.0 to 1.3.1 in /elixir (#6117)
+- build(deps): bump localize from 1.12.1 to 1.14.3 in /elixir (#6118)
+- build(deps): bump localize_web from 1.7.0 to 1.8.0 in /elixir (#6115)
+- build(deps): bump @geoman-io/leaflet-geoman-free from 2.20.8 to 2.20.9 in /elixir/assets (#6114)
+- sec(deps): add css-what override at version 8.1.0 and parse5 override at version 8.1.1 in /website (#6122 - @JakobLichterfeld)
+- sec(deps): bump mint from 1.11.0 to 1.12.1 and hpax from 1.1.0 to 1.1.1 in /elixir (#6123 - @JakobLichterfeld)
+- build(deps): bump websockex from 0.5.1 to 0.5.2 in /elixir (#6121)
+- build(deps): update flake.lock (#6125)
+
+#### Dashboards
+
+- feat(grafana): add a switch to the Visited dashboard to hide the city markers that cover the driven route (#6042 - @jheredianet)
+- feat(grafana): add a consumption trend, consumption by speed and charging KPIs to the Efficiency dashboard (#5895 - @jheredianet)
+- fix(grafana): sort the speed ranges in the Efficiency dashboard by number, so 100–120 no longer comes before 20–40, and color only the consumption, so the color still means something (#6081 - @jheredianet)
+- perf(grafana): load Incomplete Charges, Battery Health, the charging values on Overview and Charge Details much faster on large databases (#5928 - @Dulanic, @JakobLichterfeld)
+
+#### Translations
+
+- fix(i18n): restore the placeholders that translations dropped or misnamed, so the software update tooltip shows its percentage in nine languages, and the range at 100% and the number validation errors show their values in Japanese (#5986 - @JakobLichterfeld)
+- i18n(tr): translate the missing web UI strings and fix existing translations (#5992 - @oguzhandemirelx)
+- i18n(cs): add a Czech translation of the web UI; browsers set to Slovak now get it instead of English (#6006 - @kalich5)
+- i18n(it): complete Italian translations (#6089 - @emanueletech)
+
+#### Documentation
+
+- docs: fix the Tesla Fleet API link in the API guide (#5981 - @farisbasha)
+- docs(dev): restructure the contribution guide (#5983 - @JakobLichterfeld)
+- docs: recommend PostgreSQL 19 in the installation guides (#5982 - @swiffer)
+- docs(mqtt): replace the manual Home Assistant YAML with discovery examples (#6000 - @nebhale)
+- docs: add a PWA guide, linked from the README, and clarify the remote access note, now on every install page (#5455 - @JakobLichterfeld)
+- docs(projects): remove the projects that read the database, as MQTT is the only supported integration surface (#6048 - @JakobLichterfeld)
+- docs(projects): remove TeslaMate Guru, as its AI-generated answers are neither written nor reviewed by us (#6049 - @JakobLichterfeld)
+- docs(traefik): update to v3.8, as v3.6 no longer receives security fixes (#6096 - @JakobLichterfeld)
+- docs(development): describe how to re-export the dashboards when updating Grafana (#6124 - @JakobLichterfeld)
+
 ## [4.5.18] - 2026-12-22
 
 ### Improvements and bug fixes

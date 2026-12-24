@@ -15,33 +15,33 @@
                carries no coordinates. Nothing is invented for it, so the map is
                simply absent instead of crashing the page on a nil position. --%>
           <%= if @charging_process.position do %>
-          <.tile_preconnect />
-          <figure
-            id={"map_#{@charging_process.id}_container"}
-            data-id={@charging_process.id}
-            data-zoom="1"
-            data-tile-layer={tile_layer()}
-            phx-update="ignore"
-            phx-hook="SimpleMap"
-          >
-            <div
-              id={"map_#{@charging_process.id}"}
-              class="map"
-              style="height: 250px; position: relative;"
-            />
-          </figure>
-          {text_input(:position, "#{@charging_process.id}",
-            value:
-              "#{@charging_process.position.latitude},#{@charging_process.position.longitude}",
-            phx_hook: "TriggerChange",
-            id: "position_#{@charging_process.id}",
-            class: "is-hidden",
-            disabled: true
-          )}
+            <.tile_preconnect />
+            <figure
+              id={"map_#{@charging_process.id}_container"}
+              data-id={@charging_process.id}
+              data-zoom="1"
+              data-tile-layer={tile_layer()}
+              phx-update="ignore"
+              phx-hook="SimpleMap"
+            >
+              <div
+                id={"map_#{@charging_process.id}"}
+                class="map"
+                style="height: 250px; position: relative;"
+              />
+            </figure>
+            {text_input(:position, "#{@charging_process.id}",
+              value:
+                "#{@charging_process.position.latitude},#{@charging_process.position.longitude}",
+              phx_hook: "TriggerChange",
+              id: "position_#{@charging_process.id}",
+              class: "is-hidden",
+              disabled: true
+            )}
           <% else %>
-          <div class="notification is-light">
-            {gettext("No GPS position was recorded for this charge, so there is no map.")}
-          </div>
+            <div class="notification is-light">
+              {gettext("No GPS position was recorded for this charge, so there is no map.")}
+            </div>
           <% end %>
         </div>
       </div>

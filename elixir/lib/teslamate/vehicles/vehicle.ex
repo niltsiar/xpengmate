@@ -37,6 +37,17 @@ defmodule TeslaMate.Vehicles.Vehicle do
               # Set in init/1; overridable via the :store_position_interval start option (tests).
               store_position_interval: nil,
               stream_pid: nil,
+              # Why the stream is blind, if a failure or its silence proves it
+              # (see stream_reliable?/1). :connection lasts until the stream
+              # connects again; :garbled, :too_many_disconnects and
+              # :tokens_expired show that the server delivers no usable data,
+              # and :silent that it delivered none for suspend_min (see
+              # notice_silence/1); they last until a valid frame.
+              stream_blind: nil,
+              # When the stream was last heard from: its newest valid frame, or
+              # the start of streaming before any. Set exactly while stream_pid
+              # is (see start_stream/1 and stop_stream/1).
+              stream_heard_at: nil,
               # :start serves both the process start and the return from a
               # transient state (charging, driving, updating, suspended). On the
               # return the published state start time is the payload date of the
@@ -69,10 +80,14 @@ defmodule TeslaMate.Vehicles.Vehicle do
               # position or its start (see drive_position_stored/3), from which
               # Log.in_stream_gap?/1 tells whether the next poll lies in a stream gap.
               polls_since_stream_position: 0,
-              # The last position stored for the current drive (see
-              # drive_position_stored/3). A charging process inferred from range
-              # gained while the car was offline starts at this position.
-              last_drive_position: nil
+              # The newest position of the current drive by date, which is not
+              # always the last one stored: a poll can arrive after stream
+              # positions dated after it (see drive_position_stored/3). It is in
+              # D, N or R, as every position stored while driving that may be
+              # the newest. A poll dated before it does not end the drive, and a
+              # charging process inferred from range gained while the car was
+              # offline starts at it.
+              newest_drive_position: nil
   end
 
   @asleep_interval 30
@@ -161,7 +176,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
           with str when is_binary(str) <- type do
             case String.downcase(str) do
               "models" <> _ -> "S"
-              "models2" <> _ -> "S"
               "model3" <> _ -> "3"
               "modelx" <> _ -> "X"
               "modely" <> _ -> "Y"
@@ -388,7 +402,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       {:ok, _pos} = call(data.deps.log, :insert_position, [car, create_position(vehicle, data)])
 
       suspend_min =
-        case {data.car.settings, streaming?(data)} do
+        case {data.car.settings, stream_reliable?(data)} do
           {%CarSettings{use_streaming_api: true}, true} -> 10
           {%CarSettings{suspend_min: s}, _} -> s
         end
@@ -467,9 +481,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
                   car_id: data.car.id
                 )
 
-                {:ok, pid} = connect_stream(data)
+                data = start_stream(data)
 
-                {:keep_state, %Data{data | stream_pid: pid, pre_online_check: :probing},
+                {:keep_state, %Data{data | pre_online_check: :probing},
                  [broadcast_fetch(false), schedule_fetch(@asleep_interval, data)]}
 
               {%CarSettings{use_streaming_api: true}, state, %Data{stream_pid: pid}}
@@ -509,10 +523,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
                 %Data{} =
                   data = with(%Data{last_response: nil} <- data, do: restore(vehicle, data))
 
-                {:ok, pid} = connect_stream(data)
+                data = start_stream(data)
 
                 {:next_state, {:offline, @asleep_interval},
-                 %Data{data | stream_pid: pid, pre_online_check: :probing},
+                 %Data{data | pre_online_check: :probing},
                  [broadcast_fetch(false), schedule_fetch(@asleep_interval, data)]}
 
               {%CarSettings{use_streaming_api: true}, _state, %Data{}} ->
@@ -532,7 +546,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       {:ok, %Vehicle{state: state} = vehicle} when state in ["offline", "asleep"] ->
         # disconnect stream in case we started it to detect real online
         # (in that case we won't go through Start / :offline or Start / :asleep)
-        :ok = disconnect_stream(data)
+        data = stop_stream(data)
 
         %Data{} =
           data =
@@ -541,7 +555,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
             %Data{} -> observe_response(vehicle, data)
           end
 
-        {:keep_state, %Data{data | pre_online_check: :idle, stream_pid: nil},
+        {:keep_state, %Data{data | pre_online_check: :idle},
          [
            broadcast_fetch(false),
            {:next_event, :internal, {:update, {String.to_existing_atom(state), vehicle}}},
@@ -572,7 +586,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
             {:ok, %Log.Drive{distance: km, duration_min: min}} = close_drive(drive, data)
 
-            :ok = disconnect_stream(data)
+            data = stop_stream(data)
 
             Logger.info("Driving / Aborted / #{km && round(km)} km – #{min} min",
               car_id: data.car.id
@@ -647,11 +661,22 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   # Every frame is an observation for the summary, in every state; the
   # state machine handles it as the internal event of its state, and only
-  # then is the summary broadcast — never a transient one.
+  # then is the summary broadcast — never a transient one. Only a valid frame
+  # reaches the vehicle: the stream is heard from.
   def handle_event(:info, {:stream, %Stream.Data{} = stream_data}, _state, %Data{} = data) do
-    data = show(data, observe_frame(stream_data, data))
+    shown = observe_frame(stream_data, data)
+    data = data |> heard_from_stream() |> show(shown)
     {:keep_state, data, [{:next_event, :internal, {:stream, stream_data}}, publish_changes()]}
   end
+
+  # The stream proved a failure (see Data.stream_blind).
+  def handle_event(:info, {:stream, {:blind, reason}}, _state, %Data{} = data),
+    do: {:keep_state, mark_stream_blind(data, reason)}
+
+  # A connection ends only a connection failure, which may have hidden a
+  # silence of suspend_min (see notice_silence/1).
+  def handle_event(:info, {:stream, :connected}, _state, %Data{} = data),
+    do: {:keep_state, data |> stream_connected() |> notice_silence()}
 
   #### sleep or offline
   # stream is started in def handle_event(:info, {ref, fetch_result}, state, %Data{task: %Task{ref: ref}} = data)
@@ -869,21 +894,18 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(:info, {:stream, :inactive}, {:suspended, _prev_state}, data) do
     Logger.info("Stream :inactive in suspended, fetching vehicle state ...", car_id: data.car.id)
-    {:keep_state_and_data, {:next_event, :internal, :fetch_state}}
-  end
-
-  def handle_event(:info, {_ref, {state, %Vehicle{} = vehicle} = event}, {:suspended, _}, data)
-      when state in [:asleep, :offline] do
-    {:next_state, :start, reset_activity(observe_response(vehicle, data)),
-     [{:next_event, :internal, {:update, event}}, publish_changes()]}
-  end
-
-  def handle_event(:info, {_ref, {:online, %Vehicle{} = vehicle}}, {:suspended, _}, data) do
-    {:keep_state, observe_response(vehicle, data), publish_changes()}
+    {:keep_state_and_data, {:next_event, :internal, :fetch}}
   end
 
   #### Rest
 
+  # Both make the stream blind at once. Expired tokens leave the server
+  # nothing to deliver. A disconnect loop is no short silence: the server
+  # answered ten times in a row that the car is disconnected, for 40 s at
+  # least (see TeslaApi.Stream). Taken as proof at once, a drive is polled
+  # at the driving interval from then on, not only after suspend_min.
+  # Should the server answer so while a car falls asleep, the vehicle polls
+  # as without streaming, never more often.
   def handle_event(:info, {:stream, msg}, _state, %Data{} = data)
       when msg in [:too_many_disconnects, :tokens_expired] do
     Logger.info("Creating new connection … ", car_id: data.car.id)
@@ -897,9 +919,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       1000 -> :continue
     end
 
-    {:ok, pid} = connect_stream(data)
-
-    {:keep_state, %{data | stream_pid: pid}}
+    {:keep_state, data |> mark_stream_blind(msg) |> start_stream()}
   end
 
   def handle_event(:info, {:stream, msg}, _state, data)
@@ -953,27 +973,21 @@ defmodule TeslaMate.Vehicles.Vehicle do
         s when is_atom(s) -> s
       end
 
-    stream_pid =
+    data =
       case {settings, state, data} do
         {%CarSettings{use_streaming_api: false}, _state, %Data{stream_pid: pid}}
         when is_pid(pid) ->
-          :ok = disconnect_stream(data)
-          nil
-
-        {%CarSettings{use_streaming_api: true}, _state, %Data{stream_pid: pid}}
-        when is_pid(pid) ->
-          pid
+          stop_stream(data)
 
         {%CarSettings{use_streaming_api: true}, state, %Data{stream_pid: nil}}
         when state in [:online, :driving, :suspended] ->
-          {:ok, pid} = connect_stream(data)
-          pid
+          start_stream(data)
 
         {%CarSettings{}, _state, %Data{}} ->
-          nil
+          data
       end
 
-    data = %Data{data | car: Map.put(data.car, :settings, settings), stream_pid: stream_pid}
+    data = %Data{data | car: Map.put(data.car, :settings, settings)}
 
     # The elevation source switches with the setup: without streaming it is
     # the terrain elevation at the shown position, looked up now.
@@ -1015,6 +1029,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   def handle_event(event, :fetch, state, %Data{task: nil} = data)
       when event in [:state_timeout, :internal] do
+    data = notice_silence(data)
+
     task =
       Task.async(fn ->
         fetch(data, expected_state: state)
@@ -1026,17 +1042,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
   def handle_event(event, :fetch, _state, %Data{task: %Task{}} = data)
       when event in [:state_timeout, :internal] do
     Logger.info("Fetch already in progress ...", car_id: data.car.id)
-    :keep_state_and_data
-  end
-
-  def handle_event(:internal, :fetch_state, _state, %Data{car: car} = data) do
-    Task.async(fn ->
-      with {:ok, %Vehicle{state: state} = vehicle} when is_binary(state) <-
-             call(data.deps.api, :get_vehicle, [car.eid]) do
-        {String.to_existing_atom(state), vehicle}
-      end
-    end)
-
     :keep_state_and_data
   end
 
@@ -1109,14 +1114,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:ok, %Log.State{start_date: last_state_change}} =
       call(data.deps.log, :start_state, [data.car, :asleep, date_opts(vehicle, data)])
 
-    :ok = disconnect_stream(data)
+    data = stop_stream(data)
 
     {:next_state, {:asleep, asleep_interval()},
      %{
        data
        | last_state_change: last_state_change,
          state_row_started: last_state_change,
-         stream_pid: nil,
          pre_online_check: :idle,
          initial_fetch?: false
      }, [broadcast_summary(), schedule_fetch(data)]}
@@ -1128,14 +1132,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
     {:ok, %Log.State{start_date: last_state_change}} =
       call(data.deps.log, :start_state, [data.car, :offline, date_opts(vehicle, data)])
 
-    :ok = disconnect_stream(data)
+    data = stop_stream(data)
 
     {:next_state, {:offline, asleep_interval()},
      %{
        data
        | last_state_change: last_state_change,
          state_row_started: last_state_change,
-         stream_pid: nil,
          pre_online_check: :idle,
          initial_fetch?: false
      }, [broadcast_summary(), schedule_fetch(data)]}
@@ -1342,13 +1345,15 @@ defmodule TeslaMate.Vehicles.Vehicle do
         unless is_nil(drv), do: timeout_drive(drv, data)
 
         # A poll is stored as one position. The charging process starts at the
-        # drive's last position stored before the car went offline.
-        %Log.Position{} = position = data.last_drive_position
+        # drive's newest position before the car went offline, which ends the
+        # drive, and not before it: the last poll can be older than a frame.
+        %Log.Position{} = position = data.newest_drive_position
         address_id = find_address_id(position, data)
+        first_charge = last |> put_charge_defaults() |> dated_not_before(position.date)
 
         {:ok, %Log.ChargingProcess{charge_energy_added: added}} =
           Repo.transaction(fn ->
-            cproc = start_charging_process(position, address_id, put_charge_defaults(last), data)
+            cproc = start_charging_process(position, address_id, first_charge, data)
             :ok = insert_charge(cproc, put_charge_defaults(now), data)
             {:ok, cproc} = call(data.deps.log, :complete_charging_process, [cproc])
 
@@ -1408,39 +1413,30 @@ defmodule TeslaMate.Vehicles.Vehicle do
         :internal,
         {:update, {:online, vehicle}},
         :driving,
-        %Data{driving_status: :available, current_drive: drv} = data
+        %Data{driving_status: :available} = data
       ) do
-    interval = if streaming?(data), do: default_interval(), else: driving_interval()
+    interval = if stream_reliable?(data), do: default_interval(), else: driving_interval()
 
     case vehicle do
       %Vehicle{drive_state: %Drive{shift_state: shift_state}} when shift_state in ~w(D N R) ->
-        {:ok, position} =
-          call(data.deps.log, :insert_position, [drv, create_drive_position(vehicle, data)])
-
-        data = drive_position_stored(data, vehicle, position)
-
-        {:keep_state, %{data | last_used: data.deps.clock.utc_now()},
-         [broadcast_summary(), schedule_fetch(interval, data)]}
+        continue_drive(vehicle, create_drive_position(vehicle, data), interval, data)
 
       %Vehicle{drive_state: %Drive{shift_state: shift_state}} when shift_state in [nil, "P"] ->
         position = create_drive_position(vehicle, data)
 
-        {:ok, {position, %Log.Drive{distance: km, duration_min: min} = drive}} =
-          Repo.transaction(fn ->
-            {:ok, position} = call(data.deps.log, :insert_position, [drv, position])
+        if moved_after?(position, data) do
+          # The poll arrived after a stream position dated after it: the car
+          # moved again since the poll's moment. The poll is stored as the
+          # past observation it is and decides nothing (#5865).
+          Logger.info(
+            "Driving / Poll in #{shift_state || "no gear"} dated before the newest position – continuing",
+            car_id: data.car.id
+          )
 
-            {:ok, drive} = call(data.deps.log, :close_drive, [drv])
-
-            {position, drive}
-          end)
-
-        :ok = put_drive_addresses(drive, data)
-
-        Logger.info("End of drive initiated by: #{inspect(vehicle.drive_state)}")
-        Logger.info("Driving / Ended / #{km && round(km)} km – #{min} min", car_id: data.car.id)
-
-        {:next_state, :start, reset_activity(%{data | last_used: data.deps.clock.utc_now()}),
-         {:next_event, :internal, {:update, {:online, vehicle}, {:stored, position}}}}
+          continue_drive(vehicle, position, interval, data)
+        else
+          end_drive(vehicle, position, data)
+        end
 
       %Vehicle{drive_state: nil} ->
         Logger.warning("drive_state is nil!", car_id: data.car.id)
@@ -1477,7 +1473,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
       %VehicleState{software_update: %SW{status: "installing"}} ->
         {:keep_state, %{data | last_used: data.deps.clock.utc_now()},
-         schedule_fetch(default_interval(), data)}
+         [broadcast_summary(), schedule_fetch(default_interval(), data)]}
 
       %VehicleState{software_update: %SW{status: "available"} = software_update} ->
         {:ok, %Log.Update{}} = call(data.deps.log, :cancel_update, [update])
@@ -1728,8 +1724,18 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp fetch(%Data{car: car, deps: deps} = data, expected_state: expected_state) do
-    case car.settings do
-      %CarSettings{use_streaming_api: true} ->
+    # Trying to sleep, the poll relies on the stream only while it can be
+    # relied on (stream_reliable?/1), and otherwise polls as without streaming.
+    # Elsewhere the setting decides: asleep or offline, the stream of the
+    # pre-online check only starts once the poll found the car online.
+    relies_on_stream? =
+      case expected_state do
+        {:suspended, _} -> stream_reliable?(data)
+        _state -> car.settings.use_streaming_api
+      end
+
+    case relies_on_stream? do
+      true ->
         allow_vehicle_data? =
           case expected_state do
             # will not go to real state :online unless a stream is received
@@ -1765,7 +1771,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
           call(deps.api, :get_vehicle, [car.eid])
         end
 
-      _ ->
+      false ->
         reachable? =
           case expected_state do
             :online -> true
@@ -1894,10 +1900,36 @@ defmodule TeslaMate.Vehicles.Vehicle do
          %Vehicle{},
          %Log.Position{} = position
        ),
-       do: %Data{data | polls_since_stream_position: n + 1, last_drive_position: position}
+       do: %Data{
+         data
+         | polls_since_stream_position: n + 1,
+           newest_drive_position: newer(data.newest_drive_position, position)
+       }
 
   defp drive_position_stored(%Data{} = data, %Stream.Data{}, %Log.Position{} = position),
-    do: %Data{data | polls_since_stream_position: 0, last_drive_position: position}
+    do: %Data{
+      data
+      | polls_since_stream_position: 0,
+        newest_drive_position: newer(data.newest_drive_position, position)
+    }
+
+  # On equal dates the position stored later wins.
+  defp newer(nil, %Log.Position{} = position), do: position
+
+  defp newer(%Log.Position{date: newest} = current, %Log.Position{date: date} = position) do
+    case DateTime.compare(date, newest) do
+      :lt -> current
+      _ -> position
+    end
+  end
+
+  # Whether the current drive holds a position dated after `position`. That
+  # position is in D, N or R (see Data.newest_drive_position): the car moved
+  # again after the moment of `position`.
+  defp moved_after?(%{date: date}, %Data{newest_drive_position: %Log.Position{date: newest}}),
+    do: DateTime.compare(newest, date) == :gt
+
+  defp moved_after?(_position, %Data{newest_drive_position: nil}), do: false
 
   # A position whose lookup cannot answer is recorded without elevation;
   # Terrain adds it later to a position of a drive, and a position outside a
@@ -2025,6 +2057,11 @@ defmodule TeslaMate.Vehicles.Vehicle do
   defp charge_date(%Vehicle{charge_state: charge_state}),
     do: parse_timestamp(charge_state.timestamp)
 
+  defp dated_not_before(%Vehicle{charge_state: %Charge{} = charge} = vehicle, %DateTime{} = date) do
+    timestamp = max(charge.timestamp, DateTime.to_unix(date, :millisecond))
+    %Vehicle{vehicle | charge_state: %Charge{charge | timestamp: timestamp}}
+  end
+
   defp insert_charge(charging_process, %Vehicle{} = vehicle, data) do
     attrs = %{
       date: charge_date(vehicle),
@@ -2069,7 +2106,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   defp try_to_suspend(vehicle, current_state, %Data{car: car} = data) do
     {suspend_after_idle_min, suspend_min, i} =
-      case {car.settings, streaming?(data)} do
+      case {car.settings, stream_reliable?(data)} do
         {%CarSettings{use_streaming_api: true}, true} -> {3, 10, 2}
         {%CarSettings{suspend_after_idle_min: i, suspend_min: s}, _} -> {i, s, 1}
       end
@@ -2251,14 +2288,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
         date = parse_timestamp(vehicle.vehicle_state.timestamp)
         {:ok, update} = call(data.deps.log, :start_update, [data.car, [date: date]])
 
-        :ok = disconnect_stream(data)
+        data = stop_stream(data)
 
         {:next_state, :updating,
          %{
            data
            | last_state_change: state_change_date(vehicle, data),
              last_used: data.deps.clock.utc_now(),
-             stream_pid: nil,
              current_update: update
          }, [broadcast_summary(), schedule_fetch(15, data)]}
 
@@ -2267,7 +2303,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
         {drive, data} = start_drive(vehicle, state_change_date(vehicle, data), data)
 
-        interval = if streaming?(data), do: default_interval(), else: driving_interval()
+        interval = if stream_reliable?(data), do: default_interval(), else: driving_interval()
 
         {:next_state, :driving, %{data | current_drive: drive, driving_status: :available},
          [
@@ -2307,14 +2343,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
     |> Enum.join(" / ")
     |> Logger.info(car_id: data.car.id)
 
-    :ok = disconnect_stream(data)
+    data = stop_stream(data)
 
     {:next_state, :charging,
      %Data{
        data
        | last_state_change: state_change_date(vehicle, data),
          last_used: data.deps.clock.utc_now(),
-         stream_pid: nil,
          current_charging_process: cproc,
          charge_left_open?: false
      }, [broadcast_summary(), schedule_fetch(5, data), schedule_position_storing(data)]}
@@ -2352,17 +2387,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
         {car, last_state_change}
       end)
 
-    stream_pid =
+    data =
       case data do
         %Data{stream_pid: nil, car: %Car{settings: %CarSettings{use_streaming_api: true}}} ->
-          {:ok, pid} = connect_stream(data)
-          pid
-
-        %Data{stream_pid: pid} when is_pid(pid) ->
-          pid
+          start_stream(data)
 
         %Data{} ->
-          nil
+          data
       end
 
     # The open online row survives a transient state, so on the return its
@@ -2377,7 +2408,6 @@ defmodule TeslaMate.Vehicles.Vehicle do
        | car: car,
          last_state_change: since,
          state_row_started: last_state_change,
-         stream_pid: stream_pid,
          initial_fetch?: false
      }, [broadcast_summary(), {:next_event, :internal, event}, schedule_position_storing(data)]}
   end
@@ -2403,7 +2433,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
 
   defp start_drive(source, %DateTime{} = date, %Data{car: car, deps: deps} = data) do
     data = complete_open_charging_process_if(data, fn _cproc, _last_charge -> true end)
-    data = %Data{data | polls_since_stream_position: 0}
+    data = %Data{data | polls_since_stream_position: 0, newest_drive_position: nil}
     position = create_drive_position(source, data)
 
     Logger.info("Driving / Start", car_id: car.id)
@@ -2419,6 +2449,35 @@ defmodule TeslaMate.Vehicles.Vehicle do
     data = %Data{data | last_state_change: date, last_used: data.deps.clock.utc_now()}
 
     {drive, data}
+  end
+
+  defp continue_drive(%Vehicle{} = vehicle, position, interval, %Data{current_drive: drv} = data) do
+    {:ok, position} = call(data.deps.log, :insert_position, [drv, position])
+    data = drive_position_stored(data, vehicle, position)
+
+    {:keep_state, %{data | last_used: data.deps.clock.utc_now()},
+     [broadcast_summary(), schedule_fetch(interval, data)]}
+  end
+
+  # The poll that ends the drive is stored as its last position and handled
+  # from :start.
+  defp end_drive(%Vehicle{} = vehicle, position, %Data{current_drive: drv} = data) do
+    {:ok, {position, %Log.Drive{distance: km, duration_min: min} = drive}} =
+      Repo.transaction(fn ->
+        {:ok, position} = call(data.deps.log, :insert_position, [drv, position])
+
+        {:ok, drive} = call(data.deps.log, :close_drive, [drv])
+
+        {position, drive}
+      end)
+
+    :ok = put_drive_addresses(drive, data)
+
+    Logger.info("End of drive initiated by: #{inspect(vehicle.drive_state)}")
+    Logger.info("Driving / Ended / #{km && round(km)} km – #{min} min", car_id: data.car.id)
+
+    {:next_state, :start, reset_activity(%{data | last_used: data.deps.clock.utc_now()}),
+     {:next_event, :internal, {:update, {:online, vehicle}, {:stored, position}}}}
   end
 
   defp close_drive(drive, %Data{} = data) do
@@ -2463,7 +2522,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
         current_update: nil,
         driving_status: nil,
         polls_since_stream_position: 0,
-        last_drive_position: nil
+        newest_drive_position: nil
     }
   end
 
@@ -2563,14 +2622,83 @@ defmodule TeslaMate.Vehicles.Vehicle do
     last_response_time =
       case last_response do
         %Vehicle{drive_state: %Drive{timestamp: t}} when is_number(t) -> parse_timestamp(t)
-        %Vehicle{drive_state: %Drive{timestamp: %DateTime{} = t}} -> t
         _ -> nil
       end
 
     last_response_time != nil and DateTime.compare(last_response_time, stream_data.time) == :gt
   end
 
-  defp streaming?(%Data{stream_pid: pid}), do: is_pid(pid) and Process.alive?(pid)
+  # Whether the vehicle relies on the stream: it runs, and neither a failure
+  # nor its silence proves it blind. Without the stream to rely on, the
+  # vehicle polls as without streaming.
+  defp stream_reliable?(%Data{stream_blind: nil} = data), do: stream_alive?(data)
+  defp stream_reliable?(%Data{}), do: false
+
+  defp stream_alive?(%Data{stream_pid: pid}), do: is_pid(pid) and Process.alive?(pid)
+
+  # A stream silent for as long as the car may try to sleep unobserved
+  # (suspend_min) is blind. A shorter silence proves nothing: the car may be
+  # falling asleep or out of reception. Every poll checks this first, since
+  # polls are where it decides; in between, it is at most one poll old. A
+  # connection failure hides it until the stream connects again.
+  defp notice_silence(
+         %Data{stream_blind: nil, stream_heard_at: %DateTime{} = heard_at, car: car} = data
+       ) do
+    silent_min = diff_seconds(data.deps.clock.utc_now(), heard_at, data) / 60
+    if silent_min >= car.settings.suspend_min, do: mark_stream_blind(data, :silent), else: data
+  end
+
+  defp notice_silence(%Data{} = data), do: data
+
+  # Streaming starts with a connection, and the stream is heard from as of
+  # then; a replacing connection keeps the silence of the one it replaces.
+  # The import's API streams nothing: without a pid, nothing is heard.
+  defp start_stream(%Data{} = data) do
+    {:ok, pid} = connect_stream(data)
+    heard_at = if pid, do: data.stream_heard_at || data.deps.clock.utc_now()
+    %Data{data | stream_pid: pid, stream_heard_at: heard_at}
+  end
+
+  defp stop_stream(%Data{} = data) do
+    :ok = disconnect_stream(data)
+    %Data{data | stream_pid: nil, stream_blind: nil, stream_heard_at: nil}
+  end
+
+  # A frame from a stream already stopped is no news about streaming.
+  defp heard_from_stream(%Data{stream_pid: nil} = data), do: data
+
+  defp heard_from_stream(%Data{} = data) do
+    if data.stream_blind do
+      Logger.info("Stream delivers data again", car_id: data.car.id)
+    end
+
+    %Data{data | stream_blind: nil, stream_heard_at: data.deps.clock.utc_now()}
+  end
+
+  defp mark_stream_blind(%Data{stream_pid: nil} = data, _reason), do: data
+
+  # A connection failure does not replace a proof that only a valid frame
+  # ends: a connection delivers no data.
+  defp mark_stream_blind(%Data{stream_blind: proof} = data, :connection)
+       when proof in [:garbled, :too_many_disconnects, :tokens_expired, :silent],
+       do: data
+
+  defp mark_stream_blind(%Data{} = data, reason) do
+    if is_nil(data.stream_blind) do
+      Logger.info("Stream is blind (#{reason}), not relying on it",
+        car_id: data.car.id
+      )
+    end
+
+    %Data{data | stream_blind: reason}
+  end
+
+  defp stream_connected(%Data{stream_blind: :connection} = data) do
+    Logger.info("Stream connected again", car_id: data.car.id)
+    %Data{data | stream_blind: nil}
+  end
+
+  defp stream_connected(%Data{} = data), do: data
 
   defp connect_stream(%Data{car: car} = data) do
     Logger.info("Stream connecting ...", car_id: car.id)
@@ -2598,10 +2726,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp maybe_reconnect_stream(%Data{car: %Car{settings: settings}} = data) do
-    case {settings, streaming?(data)} do
+    case {settings, stream_alive?(data)} do
       {%CarSettings{use_streaming_api: true}, false} ->
-        {:ok, pid} = connect_stream(data)
-        %Data{data | stream_pid: pid}
+        start_stream(data)
 
       {%CarSettings{}, _} ->
         data

@@ -687,6 +687,21 @@ defmodule TeslaMateWeb.SettingsLiveTest do
       assert settings.use_streaming_api == true
     end
 
+    test "leaves the usable capacity to the history card, which the energy data reads", %{
+      conn: conn
+    } do
+      car = car_fixture(settings: %{use_streaming_api: false})
+
+      assert {:ok, _view, html} = live(conn, "/settings")
+
+      assert [_] =
+               html
+               |> Floki.parse_document!()
+               |> Floki.find("#car_settings_#{car.id}_suspend_min")
+
+      refute html =~ "usable_kwh_new"
+    end
+
     test "changes between cars", %{conn: conn} do
       one = car_fixture(id: 10001, name: "one", eid: 10001, vid: 1001, vin: "10001")
       two = car_fixture(id: 10002, name: "two", eid: 10002, vid: 1002, vin: "10002")
@@ -785,15 +800,14 @@ defmodule TeslaMateWeb.SettingsLiveTest do
         assert {:ok, _view, html} = live(conn, "/settings")
         html = Floki.parse_document!(html)
 
-        assert "#{TeslaMate.Version.version()} (Update available: 1.1.3)" ==
+        assert "#{TeslaMate.Version.describe()} (Update available: 1.1.3)" ==
                  html
                  |> Floki.find(".about tr:first-child td")
                  |> Floki.text()
                  |> String.trim()
 
         assert [
-                 {"a",
-                  [_, {"href", "https://github.com/niltsiar/xpengmate/releases"}, _, _, _],
+                 {"a", [_, {"href", "https://github.com/niltsiar/xpengmate/releases"}, _, _, _],
                   [_, {_, _, ["Update available: 1.1.3"]}]}
                ] = Floki.find(html, ".footer a.button")
       end

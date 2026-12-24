@@ -50,7 +50,7 @@ from export_parser import Charge, Drive, MergedExport, parse_files
 
 _LOGGER = logging.getLogger("xpengmate.backfill")
 
-NOMINATIM = "https://nominatim.openstreetmap.org"
+DEFAULT_NOMINATIM_HOST = "https://nominatim.openstreetmap.org"
 USER_AGENT = "XpengMate/4.4 (self-hosted XPENGMate history import)"
 DC_POWER_THRESHOLD_KW = 20.0
 MATCH_TOLERANCE_SECONDS = 5
@@ -62,6 +62,11 @@ _GEOFENCE_EDGES = (
     ("drives", "end_position_id", "end_geofence_id"),
     ("charging_processes", "position_id", "geofence_id"),
 )
+
+
+def nominatim_host() -> str:
+    """``NOMINATIM_API_HOST``, or the public server when it is unset or empty."""
+    return os.environ.get("NOMINATIM_API_HOST", "").strip().rstrip("/") or DEFAULT_NOMINATIM_HOST
 
 
 def _earth(point: tuple[Any, Any]) -> tuple[float, float, float]:
@@ -765,7 +770,7 @@ class Backfill:
             {"format": "jsonv2", "lat": f"{latitude:.6f}", "lon": f"{longitude:.6f}", "zoom": 18, "addressdetails": 1}
         )
         request = urllib.request.Request(
-            f"{NOMINATIM}/reverse?{query}", headers={"User-Agent": USER_AGENT}
+            f"{nominatim_host()}/reverse?{query}", headers={"User-Agent": USER_AGENT}
         )
         try:
             with urllib.request.urlopen(request, timeout=15) as response:

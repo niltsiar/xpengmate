@@ -215,6 +215,27 @@ class BackfillRunTest(unittest.TestCase):
         )
 
 
+class GeocoderHostTest(unittest.TestCase):
+    def looked_up_url(self, host):
+        with mock.patch.object(backfill.psycopg, "connect"):
+            job = backfill.Backfill("postgres://test", "TESTVIN", geocode=True)
+        answer = io.BytesIO(b'{"display_name": "Somewhere"}')
+        with (
+            mock.patch.dict("os.environ", {} if host is None else {"NOMINATIM_API_HOST": host}),
+            mock.patch.object(backfill.urllib.request, "urlopen", return_value=answer) as urlopen,
+        ):
+            self.assertEqual(job._reverse_geocode(10.0, 20.0), {"display_name": "Somewhere"})
+        return urlopen.call_args.args[0].full_url.split("?")[0]
+
+    def test_a_position_goes_only_to_the_configured_geocoder(self):
+        self.assertEqual(self.looked_up_url(" http://nominatim:8080/ "), "http://nominatim:8080/reverse")
+
+    def test_without_a_configured_geocoder_the_public_one_answers(self):
+        for host in (None, "", " "):
+            with self.subTest(host=host):
+                self.assertEqual(self.looked_up_url(host), "https://nominatim.openstreetmap.org/reverse")
+
+
 class BoundaryGeofenceTest(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")

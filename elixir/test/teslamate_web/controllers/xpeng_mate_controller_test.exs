@@ -57,6 +57,31 @@ defmodule TeslaMateWeb.XpengMateControllerTest do
     end
   end
 
+  describe "upload_exports" do
+    defp upload(conn, disposition, size) do
+      body =
+        "--b\r\ncontent-disposition: form-data; name=\"files[]\"#{disposition}\r\n\r\n" <>
+          String.duplicate("x", size) <> "\r\n--b--\r\n"
+
+      conn
+      |> put_req_header("content-type", "multipart/form-data; boundary=b")
+      |> post("/xpengmate/exports", body)
+    end
+
+    test "takes a zip of tens of MB", %{conn: conn} do
+      with_mocks [{Client, [], [upload_exports: fn _files -> {:ok, %{}} end]}] do
+        conn = upload(conn, "; filename=\"export.zip\"", 20_000_000)
+
+        assert redirected_to(conn) == "/xpengmate"
+        assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Uploaded 1 file(s)"
+      end
+    end
+
+    test "refuses a form field of more than 1 MB, which would stay in memory", %{conn: conn} do
+      assert_error_sent 413, fn -> upload(conn, "", 1_500_000) end
+    end
+  end
+
   describe "CSRF protection" do
     defp page_mocks do
       {Client, [],

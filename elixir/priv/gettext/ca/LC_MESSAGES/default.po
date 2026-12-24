@@ -112,17 +112,17 @@ msgstr "entrant en repòs"
 msgid "unavailable"
 msgstr "no disponible"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:364
+#: lib/teslamate_web/live/settings_live/index.html.heex:392
 #, elixir-autogen, elixir-format
 msgid "Length"
 msgstr "Distància"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:379
+#: lib/teslamate_web/live/settings_live/index.html.heex:407
 #, elixir-autogen, elixir-format
 msgid "Temperature"
 msgstr "Temperatura"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:361
+#: lib/teslamate_web/live/settings_live/index.html.heex:389
 #, elixir-autogen, elixir-format
 msgid "Units"
 msgstr "Unitats"
@@ -266,22 +266,22 @@ msgstr "Autonomia (nominal)"
 msgid "Charger Power"
 msgstr "Potència de càrrega"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:275
+#: lib/teslamate_web/live/settings_live/index.html.heex:303
 #, elixir-autogen, elixir-format
 msgid "Preferred Range"
 msgstr "Autonomia preferida"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:271
+#: lib/teslamate_web/live/settings_live/index.html.heex:299
 #, elixir-autogen, elixir-format
 msgid "Range"
 msgstr "Autonomia"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:283
+#: lib/teslamate_web/live/settings_live/index.html.heex:311
 #, elixir-autogen, elixir-format
 msgid "ideal"
 msgstr "ideal"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:284
+#: lib/teslamate_web/live/settings_live/index.html.heex:312
 #, elixir-autogen, elixir-format
 msgid "rated"
 msgstr "nominal"
@@ -291,7 +291,7 @@ msgstr "nominal"
 msgid "Range (ideal)"
 msgstr "Autonomia (ideal)"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:274
+#: lib/teslamate_web/live/settings_live/index.html.heex:302
 #, elixir-autogen, elixir-format
 msgid "The car's estimate of remaining range is based on a fixed energy consumption in Wh/km. The Wh/km factor is determined by the manufacturer and is not country specific whereas the rated range is based on regulatory tests in the different markets for that vehicle."
 msgstr "L'estimació de l'autonomia restant del vehicle es basa en un consum fix d'energia en Wh/km. El factor Wh/km ve determinat pel fabricant i no és específic per a cada país, mentre que l'autonomia nominal es basa en proves regulatòries als diferents mercats per a aquest vehicle."
@@ -322,7 +322,7 @@ msgid "Outside Temperature"
 msgstr "Temperatura exterior"
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:484
-#: lib/teslamate_web/live/settings_live/index.html.heex:459
+#: lib/teslamate_web/live/settings_live/index.html.heex:487
 #, elixir-autogen, elixir-format
 msgid "Version"
 msgstr "Versió"
@@ -342,19 +342,19 @@ msgstr "Obert"
 msgid "Remaining Time"
 msgstr "Temps restant"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:434
+#: lib/teslamate_web/live/settings_live/index.html.heex:462
 #: lib/teslamate_web/templates/layout/root.html.heex:95
 #, elixir-autogen, elixir-format
 msgid "Dashboards"
 msgstr "Panells"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:412
+#: lib/teslamate_web/live/settings_live/index.html.heex:440
 #, elixir-autogen, elixir-format
 msgid "URLs"
 msgstr "URLs"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:301
-#: lib/teslamate_web/live/settings_live/index.html.heex:415
+#: lib/teslamate_web/live/settings_live/index.html.heex:329
+#: lib/teslamate_web/live/settings_live/index.html.heex:443
 #, elixir-autogen, elixir-format
 msgid "Web App"
 msgstr "Aplicació web"
@@ -423,12 +423,12 @@ msgstr "Desat!"
 msgid "Fetching vehicle data ..."
 msgstr "Recuperant dades del vehicle..."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:316
+#: lib/teslamate_web/live/settings_live/index.html.heex:344
 #, elixir-autogen, elixir-format
 msgid "Addresses"
 msgstr "Adreces"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:297
+#: lib/teslamate_web/live/settings_live/index.html.heex:325
 #, elixir-autogen, elixir-format
 msgid "Language"
 msgstr "Idioma"
@@ -451,12 +451,12 @@ msgstr[0] "S'ha trobat %{count} fitxer"
 msgstr[1] "S'han trobat %{count} fitxers"
 
 #: lib/teslamate_web/live/import_live/index.ex:38
-#: lib/teslamate_web/live/import_live/index.html.heex:150
+#: lib/teslamate_web/live/import_live/index.html.heex:165
 #, elixir-autogen, elixir-format
 msgid "Import"
 msgstr "Importa"
 
-#: lib/teslamate_web/live/import_live/index.html.heex:128
+#: lib/teslamate_web/live/import_live/index.html.heex:143
 #, elixir-autogen, elixir-format
 msgid "Time zone"
 msgstr "Zona horària"
@@ -477,7 +477,7 @@ msgstr "Cost de càrrega"
 msgid "Free Supercharging"
 msgstr "Supercàrrega gratuïta"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:179
+#: lib/teslamate_web/live/settings_live/index.html.heex:207
 #, elixir-autogen, elixir-format
 msgid "General Settings"
 msgstr "Paràmetres generals"
@@ -535,17 +535,17 @@ msgstr "Quilometratge"
 msgid "Streaming API"
 msgstr "Streaming API"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:484
+#: lib/teslamate_web/live/settings_live/index.html.heex:512
 #, elixir-autogen, elixir-format
 msgid "Documentation"
 msgstr "Documentació"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:474
+#: lib/teslamate_web/live/settings_live/index.html.heex:502
 #, elixir-autogen, elixir-format
 msgid "GitHub"
 msgstr "GitHub"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:469
+#: lib/teslamate_web/live/settings_live/index.html.heex:497
 #: lib/teslamate_web/templates/layout/root.html.heex:190
 #, elixir-autogen, elixir-format
 msgid "Update available"
@@ -572,7 +572,7 @@ msgstr "Per minut"
 msgid "Software Update available (%{version})"
 msgstr "Actualització de programari disponible (%{version})"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:502
+#: lib/teslamate_web/live/settings_live/index.html.heex:530
 #, elixir-autogen, elixir-format
 msgid "Sign out"
 msgstr "Tanca sessió"
@@ -627,7 +627,7 @@ msgstr "Podeu trobar la clau de xifrat generada automàticament per a la sessió
 msgid "To ensure that your <strong>API tokens are stored securely</strong>, an encryption key must be provided to XpengMate via the <code>ENCRYPTION_KEY</code> environment variable. Otherwise, a <strong>login will be required after every restart</strong>."
 msgstr "Per assegurar-vos que els vostres <strong>tokens d'API s'emmagatzemen de manera segura</strong>, cal proporcionar una clau de xifratge a XpengMate mitjançant la variable d'entorn <code>ENCRYPTION_KEY</code>. Altrament, <strong>caldrà iniciar sessió després de cada reinici</strong>."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:394
+#: lib/teslamate_web/live/settings_live/index.html.heex:422
 #, elixir-autogen, elixir-format
 msgid "Tire Pressure"
 msgstr "Pressió dels pneumàtics"
@@ -677,27 +677,27 @@ msgstr "Mode centinella enregistrant"
 msgid "View car location on Google Maps"
 msgstr "Mostra'm la localització del cotxe a Google Maps"
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:339
+#: lib/teslamate_web/live/settings_live/index.html.heex:367
 #, elixir-autogen, elixir-format
 msgid "Appearance"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:348
+#: lib/teslamate_web/live/settings_live/index.html.heex:376
 #, elixir-autogen, elixir-format
 msgid "Dark"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:347
+#: lib/teslamate_web/live/settings_live/index.html.heex:375
 #, elixir-autogen, elixir-format
 msgid "Follow System"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:346
+#: lib/teslamate_web/live/settings_live/index.html.heex:374
 #, elixir-autogen, elixir-format
 msgid "Light"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:336
+#: lib/teslamate_web/live/settings_live/index.html.heex:364
 #, elixir-autogen, elixir-format
 msgid "Theme"
 msgstr ""
@@ -708,9 +708,9 @@ msgid "Service Mode"
 msgstr ""
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:185
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Downloading %{percent}%"
-msgstr "Descarregant l'actualització"
+msgstr "Descarregant l'actualització (%{percent}%)"
 
 #: lib/teslamate_web/live/car_live/summary.html.heex:181
 #, elixir-autogen, elixir-format
@@ -738,12 +738,13 @@ msgstr ""
 msgid "row could not be parsed"
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:94
+#: lib/teslamate_web/live/import_live/index.html.heex:109
 #, elixir-autogen, elixir-format
 msgid "Skipped rows were not imported. Nearby drive or charge summaries may be incomplete."
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:106
+#: lib/teslamate_web/live/import_live/index.html.heex:85
+#: lib/teslamate_web/live/import_live/index.html.heex:121
 #, elixir-autogen, elixir-format
 msgid "%{file}, row %{row}: %{reason}"
 msgstr ""
@@ -778,20 +779,15 @@ msgstr ""
 msgid "After a restart, unchanged completed files are skipped. The file active during a crash starts again from its beginning and may replay rows already stored; row-exact crash resume is not provided."
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:99
+#: lib/teslamate_web/live/import_live/index.html.heex:114
 #, elixir-autogen, elixir-format
 msgid "Rejected-row details are stored without source values so this report survives an interrupted import."
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:174
+#: lib/teslamate_web/live/import_live/index.html.heex:189
 #, elixir-autogen, elixir-format
 msgid "Discard interrupted import"
 msgstr ""
-
-#: lib/teslamate_web/live/import_live/index.html.heex:169
-#, elixir-autogen, elixir-format
-msgid "Discard this interrupted import? Its completed-file checkpoints and rejection report will no longer be used. Data already imported is kept."
-msgstr "Voleu descartar aquesta importació interrompuda? Els seus punts de control de fitxers completats i l'informe de rebuigs ja no s'utilitzaran. Les dades ja importades es conserven."
 
 #: lib/teslamate_web/live/import_live/index.ex:76
 #, elixir-autogen, elixir-format
@@ -828,7 +824,7 @@ msgstr ""
 msgid "The import is no longer idle. Reload and try again."
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:136
+#: lib/teslamate_web/live/import_live/index.html.heex:151
 #, elixir-autogen, elixir-format
 msgid "This interrupted import will resume with its saved time zone. The time zone cannot be changed while resuming this run."
 msgstr ""
@@ -844,17 +840,17 @@ msgstr ""
 msgid "VIN %{vin}"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:185
+#: lib/teslamate_web/live/settings_live/index.html.heex:213
 #, elixir-autogen, elixir-format
 msgid "Car Order"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:216
+#: lib/teslamate_web/live/settings_live/index.html.heex:244
 #, elixir-autogen, elixir-format
 msgid "Move down"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:202
+#: lib/teslamate_web/live/settings_live/index.html.heex:230
 #, elixir-autogen, elixir-format
 msgid "Move up"
 msgstr ""
@@ -864,7 +860,7 @@ msgstr ""
 msgid "Data collection is disabled for the known vehicles, or the engine no longer reports them."
 msgstr "La recollida de dades està desactivada per als vehicles coneguts, o el motor ja no n'informa."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:238
+#: lib/teslamate_web/live/settings_live/index.html.heex:266
 #, elixir-autogen, elixir-format
 msgid "Fetches the vehicle list from the engine once and starts logging for vehicles that are not logged yet. Running loggers are not interrupted."
 msgstr "Obté una vegada la llista de vehicles del motor i comença a registrar els vehicles que encara no es registren. Els registres en curs no s'interrompen."
@@ -890,7 +886,7 @@ msgid "No vehicle was found when XpengMate started. Once the engine reports your
 msgstr "No s'ha trobat cap vehicle en iniciar XpengMate. Quan el motor informi del vostre vehicle, torneu a carregar la llista de vehicles."
 
 #: lib/teslamate_web/live/car_live/index.html.heex:41
-#: lib/teslamate_web/live/settings_live/index.html.heex:257
+#: lib/teslamate_web/live/settings_live/index.html.heex:285
 #, elixir-autogen, elixir-format
 msgid "Reload vehicles"
 msgstr ""
@@ -910,12 +906,12 @@ msgstr ""
 msgid "The API rate limit was exceeded while fetching the vehicles. Please wait a few minutes before reloading."
 msgstr "S'ha superat el límit de peticions de l'API en obtenir els vehicles. Espereu uns minuts abans de tornar a carregar."
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:243
+#: lib/teslamate_web/live/settings_live/index.html.heex:271
 #, elixir-autogen, elixir-format
 msgid "Vehicle list"
 msgstr ""
 
-#: lib/teslamate_web/live/settings_live/index.html.heex:232
+#: lib/teslamate_web/live/settings_live/index.html.heex:260
 #, elixir-autogen, elixir-format
 msgid "Vehicles"
 msgstr ""
@@ -950,12 +946,12 @@ msgstr ""
 msgid "drive or charging session could not be stored and was removed"
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:116
+#: lib/teslamate_web/live/import_live/index.html.heex:131
 #, elixir-autogen, elixir-format
 msgid "Showing the first %{count} skipped rows."
 msgstr ""
 
-#: lib/teslamate_web/live/import_live/index.html.heex:86
+#: lib/teslamate_web/live/import_live/index.html.heex:101
 #, elixir-autogen, elixir-format
 msgid "Skipped %{count} row. Valid rows continued."
 msgid_plural "Skipped %{count} rows. Valid rows continued."
@@ -966,3 +962,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "Some drives or charges of the import could not be closed, so the import is not complete. Restart XpengMate to try again. If you discard the interrupted import instead, they stay open."
 msgstr "Alguns trajectes o càrregues de la importació no s'han pogut tancar, de manera que la importació no és completa. Reinicieu XpengMate per tornar-ho a provar. Si en canvi descarteu la importació interrompuda, es queden oberts."
+
+#: lib/teslamate_web/live/import_live/index.html.heex:89
+#, elixir-autogen, elixir-format
+msgid "this row and all following rows were not imported because XpengMate already has data from that date on"
+msgstr ""
+
+#: lib/teslamate_web/live/import_live/index.html.heex:184
+#, elixir-autogen, elixir-format
+msgid "Discard this interrupted import? The data it already imported is kept. A new import afterwards imports only data older than the data XpengMate already has, which includes what this import stored. To continue this import instead, start it again with Import; if it stopped with an error, restart XpengMate first. To start over, for example with another time zone or replaced files, restore the backup from before the import."
+msgstr ""

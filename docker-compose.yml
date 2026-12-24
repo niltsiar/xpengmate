@@ -11,7 +11,11 @@
 # COMPOSE_PROJECT_NAME=xpengmate comes from .env: Compose v1 has no top-level name.
 services:
   xpengmate:
-    build: .
+    build:
+      context: .
+      args:
+        # The commit shown next to the version; "unknown" when it is not set.
+        - TESLAMATE_REVISION=${TESLAMATE_REVISION:-}
     image: xpengmate:local
     restart: always
     environment:
@@ -24,6 +28,7 @@ services:
       - MQTT_HOST=mosquitto
       - TZ=${TZ:-Australia/Sydney}
       - VIRTUAL_HOST=${VIRTUAL_HOST:-localhost}
+      - NOMINATIM_API_HOST=${NOMINATIM_API_HOST:-}
       - TOKEN=${XPENG_PROVIDER_TOKEN:?set XPENG_PROVIDER_TOKEN in .env}
       # The in-app Settings page talks to these two internal services.
       - XPENGMATE_ADMIN_TOKEN=${XPENG_PROVIDER_TOKEN:?set XPENG_PROVIDER_TOKEN in .env}
@@ -129,7 +134,7 @@ services:
 
   # Renders panels and dashboards to PNG for "Export as image". Internal only.
   renderer:
-    image: grafana/grafana-image-renderer:v5.12.11
+    image: grafana/grafana-image-renderer:v5.12.15
     restart: always
     environment:
       - AUTH_TOKEN=${GRAFANA_RENDERER_TOKEN:?set GRAFANA_RENDERER_TOKEN in .env}
@@ -157,6 +162,7 @@ services:
       - HISTORY_EXPORT_LOG=/data/exports.log
       - HISTORY_EXPORT_LAST_RUN=/data/export_last_run.json
       - HISTORY_EXPORT_DIR=/data/exports/uploaded
+      - NOMINATIM_API_HOST=${NOMINATIM_API_HOST:-}
       # Home Assistant long-term statistics: historical outside temperature.
       - XPENG_HA_URL=${XPENG_HA_URL:-}
       - XPENG_HA_TOKEN=${XPENG_HA_TOKEN:-}

@@ -313,7 +313,8 @@ the rated range of each charge sample, copied from its ideal range (Battery
 Health takes the maximum range at 100% SoC from them), `cars.efficiency`
 (only when the history service has a usable capacity; see [Energy sources](#energy-sources)),
 `positions.drive_id`, and start/end/charge addresses via Nominatim (cached, 1
-req/s, `--no-geocode` to skip). It reads every uploaded zip and is idempotent:
+req/s, `--no-geocode` to skip; `NOMINATIM_API_HOST` in `.env` names your own
+server). It reads every uploaded zip and is idempotent:
 
 ```bash
 docker exec xpengmate_history_1 python backfill_teslamate.py

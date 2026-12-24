@@ -64,6 +64,7 @@ defmodule TeslaMate.XpengMate.Client do
   """
   def upload_exports(files) when is_list(files) and files != [] do
     boundary = "----xpengmate" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+
     parts =
       for {name, content} <- files do
         [
@@ -172,7 +173,6 @@ defmodule TeslaMate.XpengMate.Client do
         :get -> Tesla.get(client, url)
         :post -> Tesla.post(client, url, body || %{})
         :put -> Tesla.put(client, url, body || %{})
-        :delete -> Tesla.delete(client, url)
       end
 
     case result do

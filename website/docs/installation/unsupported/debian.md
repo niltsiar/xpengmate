@@ -3,7 +3,21 @@ title: Manual install - Debian (no support)
 sidebar_label: Manual - Debian (no support)
 ---
 
+import HomeNetwork from "../\_home-network.md";
+import SecureConnection from "../\_secure-connection.md";
+import ReverseProxyGuides from "../\_reverse-proxy-guides.md";
+
 This document provides the necessary steps for installation of TeslaMate on a vanilla Debian or Ubuntu system. The **recommended and most straightforward installation approach is through the use of [Docker](../docker.md)**, however this walkthrough provides the necessary steps for manual installation in an aptitude (Debian/Ubuntu) environment.
+
+:::info
+
+<HomeNetwork />
+
+<SecureConnection />
+
+<ReverseProxyGuides />
+
+:::
 
 ## Requirements
 
@@ -12,7 +26,7 @@ Click on the following items to view detailed installation steps.
 Note that in very recent distributions, you might have the required versions already packaged. However, the contents or naming of the Debian/Ubuntu packages might slightly differ than the ones from upstream, so you might need to install extra packages or do other tweaks.
 
 <details>
-  <summary>Postgres (v16.7+, v17.3+ or v18.0+)</summary>
+  <summary>Postgres (v16.7+, v17.3+, v18.0+ or v19.0+)</summary>
 
 Either upstream:
 
@@ -20,7 +34,7 @@ Either upstream:
 wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo apt-key add -
 echo "deb http://apt.postgresql.org/pub/repos/apt/ `lsb_release -cs`-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
 sudo apt-get update
-sudo apt-get install -y postgresql-18 postgresql-client-18
+sudo apt-get install -y postgresql-19 postgresql-client-19
 ```
 
 Source: [postgresql.org/download](https://www.postgresql.org/download/)
@@ -44,7 +58,7 @@ sudo extrepo enable mise
 sudo apt update
 sudo apt install -y mise build-essential libncurses-dev libssl-dev openssl curl
 echo 'eval "$(mise activate bash)"' >> ~/.bashrc && source ~/.bashrc
-mise use --global erlang@29 elixir@1.20.4-otp-29
+mise use --global erlang@29 elixir@1.20.5-otp-29
 ```
 
 Run the [compile steps](#compile-elixir-project) as the same user, so `mix` is on the `PATH`.
@@ -54,7 +68,7 @@ Source: [mise.jdx.dev/lang/elixir](https://mise.jdx.dev/lang/elixir.html)
 </details>
 
 <details>
-  <summary>Grafana (v13.3.2+)</summary>
+  <summary>Grafana (v13.4.1+)</summary>
 
 ```bash
 sudo apt-get install -y apt-transport-https software-properties-common

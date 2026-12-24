@@ -146,6 +146,38 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert Decimal.equal?(speed_regen, 30)
   end
 
+  test "the consumption by time and by speed come from the drive energy" do
+    car = car_fixture()
+
+    for {distance, energy} <- [{50, {13.0, 0.5}}, {110, {24.0, 2.0}}] do
+      drive_id = drive_fixture(car, distance, energy)
+
+      Repo.query!(
+        """
+        UPDATE drives
+        SET duration_min = 60, start_ideal_range_km = 400, end_ideal_range_km = 200,
+          start_rated_range_km = 400, end_rated_range_km = 200
+        WHERE id = $1
+        """,
+        [drive_id]
+      )
+    end
+
+    assert [[_, trend, average]] =
+             run_panel_target(car, "efficiency.json", "Efficiency Trend")
+
+    assert_in_delta trend, 34.5 / 160 * 100, 1.0e-9
+    assert_in_delta average, 34.5 / 160 * 100, 1.0e-9
+
+    assert [[slow, slow_consumption, _, 1, 12.5], [fast, fast_consumption, _, 1, 22.0]] =
+             run_panel_target(car, "efficiency.json", "Consumption by Speed")
+
+    assert Decimal.equal?(slow, 40)
+    assert Decimal.equal?(fast, 100)
+    assert_in_delta slow_consumption, 25.0, 1.0e-9
+    assert_in_delta fast_consumption, 20.0, 1.0e-9
+  end
+
   test "the timeline parking energy needs no efficiency factor when the car moved 0.5 km or less" do
     car = car_fixture(nil)
     Repo.query!("INSERT INTO xpengmate_battery (car_id, usable_kwh) VALUES ($1, 80)", [car.id])
@@ -593,7 +625,8 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     {value, text, quoted?(variable)}
   end
 
-  defp variable_value(%{"type" => type} = variable, _units) when type in ~w(textbox interval) do
+  defp variable_value(%{"type" => type} = variable, _units)
+       when type in ~w(textbox interval switch) do
     value = get_in(variable, ["current", "value"]) || variable["query"]
     {value, value, false}
   end

@@ -2,7 +2,7 @@
   description = "TeslaMate Logger";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-parts.url = "github:hercules-ci/flake-parts";
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
     devenv-root.url = "file+file:///dev/null";
@@ -28,6 +28,7 @@
         ./nix/flake-modules/checks.nix
         ./nix/flake-modules/devenv.nix
         ./nix/flake-modules/formatter.nix
+        ./nix/flake-modules/grafana-postgresql-datasource.nix
         ./nix/flake-modules/package.nix
         ./nix/flake-modules/teslamate-rust.nix
         ./nix/flake-modules/update-hashes.nix

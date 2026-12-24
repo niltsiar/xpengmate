@@ -3,22 +3,25 @@ description: "Install Nix and restore/save the Nix store cache"
 inputs:
   purpose:
     # Each job caches a different Nix closure (lint: treefmt + Elixir; rust:
-    # rustc, cargo, clippy; reuse: reuse; nixos-test: the TeslaMate package and
+    # rustc, cargo, clippy; rust-database: the TeslaMate package, the Rust
+    # toolchain and sqlx-cli; reuse: reuse; nixos-test: the TeslaMate package and
     # the NixOS test VM; nix-hashes: the mix deps fetch; flake-lock: the flake
-    # inputs). One shared key would make the jobs overwrite each other's cache
-    # on every save, so every job restores a closure the other job built and
-    # then rebuilds its own. The purpose namespaces the primary key and the
-    # restore prefix, so each job only ever sees its own cache. That holds only
-    # while every Nix cache in this repository goes through this action: a
-    # cache-nix-action configured elsewhere with the prefix nix-<os>- matches
-    # every namespaced key and restores other jobs' caches.
+    # inputs; grafana-postgresql-datasource: its update script;
+    # github-actions-security: zizmor; typos: typos). One shared key would
+    # make the jobs overwrite each other's cache on every save, so every job
+    # restores a closure the other job built and then rebuilds its own. The
+    # purpose namespaces the primary key and the restore prefix, so each job
+    # only ever sees its own cache. That holds only while every Nix cache in
+    # this repository goes through this action: a cache-nix-action configured
+    # elsewhere with the prefix nix-<os>- matches every namespaced key and
+    # restores other jobs' caches.
     description: "Cache namespace, part of every cache key (e.g. lint, rust)"
     required: true
 runs:
   using: "composite"
   steps:
     - name: Install Nix
-      uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
+      uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
 
     - name: Nix binary cache
       uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
