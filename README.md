@@ -79,7 +79,7 @@ cd xpengmate
 cp .env.example .env
 chmod 600 .env
 # fill in ENCRYPTION_KEY (openssl rand -hex 32), DATABASE_PASS,
-# GRAFANA_ADMIN_PASSWORD, XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
+# GRAFANA_DATABASE_PASS, GRAFANA_ADMIN_PASSWORD, GRAFANA_RENDERER_TOKEN, XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
 # RELEASE_COOKIE (openssl rand -hex 24)
 mkdir -p data/engine/{certs,secrets,state}
 

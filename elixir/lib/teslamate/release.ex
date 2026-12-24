@@ -7,6 +7,24 @@ defmodule TeslaMate.Release do
 
   @database_retry_interval :timer.seconds(1)
 
+  @grant_grafana_access """
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'xpengmate_grafana') THEN
+      CREATE ROLE xpengmate_grafana;
+    END IF;
+    EXECUTE format(
+      'ALTER ROLE xpengmate_grafana LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L',
+      current_setting('xpengmate.grafana_password')
+    );
+    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+    GRANT USAGE ON SCHEMA public TO xpengmate_grafana;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO xpengmate_grafana;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO xpengmate_grafana;
+  END
+  $$
+  """
+
   def migrate do
     for repo <- repos() do
       {:ok, _, _} = Ecto.Migrator.with_repo(repo, &run_migrations/1)
@@ -22,7 +40,14 @@ defmodule TeslaMate.Release do
       {:ok, _, _} =
         Ecto.Migrator.with_repo(repo, fn repo ->
           :ok = wait_for_database(repo)
-          run_migrations(repo)
+          versions = run_migrations(repo)
+
+          with password when password not in [nil, ""] <- System.get_env("GRAFANA_DATABASE_PASS"),
+               {:error, error} <- grant_grafana_access(repo, password) do
+            Logger.error("Grafana got no access to the database: #{Exception.message(error)}")
+          end
+
+          versions
         end)
     end
   end
@@ -43,6 +68,24 @@ defmodule TeslaMate.Release do
         await_database(repo, retry_interval)
         Logger.info("The database accepts connections")
     end
+  end
+
+  # Grafana sends the database any SQL its viewers send it, so its role can only
+  # read the schema public: the tokens are in the schema private. Runs at each
+  # start, which gives an existing database the role and a new password its
+  # effect. The default privileges cover the tables created until the next start.
+  def grant_grafana_access(repo, password) do
+    repo.transaction(fn ->
+      with {:ok, _} <-
+             repo.query("SELECT set_config('xpengmate.grafana_password', $1, true)", [password],
+               log: false
+             ),
+           {:ok, _} <- repo.query(@grant_grafana_access, [], log: false) do
+        :ok
+      else
+        {:error, error} -> repo.rollback(error)
+      end
+    end)
   end
 
   def rollback(repo, version) do
