@@ -305,6 +305,17 @@ defmodule TeslaMate.Vehicles.Vehicle.ChargingSyncTest do
       assert cproc.end_date == date(ts + 20_000)
     end
 
+    test "keeps the final energy of a charge that ended in it before the car moved",
+         %{test: name, car: car, ts: ts} do
+      run(name, car, [
+        charge(ts, "Charging", 4.0),
+        charge(ts + 30 * 60_000, "Disconnected", 9.0, 1001)
+      ])
+
+      assert [cproc] = eventually(&match?([%{end_date: %DateTime{}}], &1))
+      assert Decimal.equal?(cproc.charge_energy_added, "5.0")
+    end
+
     test "stays in the charging process of the same charge", %{test: name, car: car, ts: ts} do
       run(name, car, [
         charge(ts, "Charging", 4.0),

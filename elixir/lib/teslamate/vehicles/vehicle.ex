@@ -72,7 +72,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
               # The database may hold an open charging process that is not the
               # current one: unknown at the start, looked up until none is left.
               charge_left_open?: true,
-              # The last poll of the current charging process with a session energy.
+              # The last poll of the current charging process that has a session energy.
               last_charge_poll: nil,
               current_update: nil,
               # Sub-state while :driving: :available | {:unavailable, n} | {:offline, last_vehicle}.
@@ -1894,11 +1894,12 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   # While streaming, a drive's elevation comes from its stream positions, the
-  # car's elevation, or the terrain's if the car sends none. A poll position gets the terrain elevation only in a
-  # stream gap, a stretch without them (Log.in_stream_gap?/1). That is a
-  # trade-off: each gap adds a step from the car's elevation to the terrain's
-  # and one back to the drive's ascent and descent, against the gap's profile
-  # of elevation, which they would lack otherwise. A single poll between
+  # car's elevation, or the terrain's if the car sends none. A poll position
+  # gets the terrain elevation only in a stream gap, a stretch without them
+  # (Log.in_stream_gap?/1). That is a trade-off: each gap adds a step from the
+  # car's elevation to the terrain's and one back to the drive's ascent and
+  # descent, against the gap's profile of elevation, which they would lack
+  # otherwise. A single poll between
   # stream positions brings no profile, only the two steps, so it keeps none.
   # Which polls lie in a gap is decided here in the order positions arrive;
   # close_drive/1 removes the terrain elevation from a poll that a stream
@@ -2047,7 +2048,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
   # Whether the car charges, or charged, a second time after the last poll of
   # the current charging process. Sent to :start, the poll closes that charging
   # process and starts its own, see same_charge?/3. Unlike there, a silence of
-  # over an hour alone does not end the charge: its energy would be lost.
+  # over an hour alone does not end the charge: its energy would be lost. A car
+  # that moved and does not charge now still brings the final energy of the
+  # charge, if that has not dropped.
   defp another_charge?(%Vehicle{}, %Data{import?: true}), do: false
 
   defp another_charge?(%Vehicle{} = vehicle, %Data{last_charge_poll: %Vehicle{} = last}) do
@@ -2055,8 +2058,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
     [km, last_km] = for v <- [vehicle, last], do: Convert.miles_to_km(v.vehicle_state.odometer, 6)
     [kwh, last_kwh] = for v <- [vehicle, last], do: v.charge_state.charge_energy_added
 
+    charges? = vehicle.charge_state.charging_state in ["Starting", "Charging"]
+
     silence > @charge_silence_max_min * 60 and
-      ((nil not in [km, last_km] and abs(km - last_km) >= 0.1) or
+      ((charges? and nil not in [km, last_km] and abs(km - last_km) >= 0.1) or
          (nil not in [kwh, last_kwh] and kwh < last_kwh - 0.01))
   end
 
