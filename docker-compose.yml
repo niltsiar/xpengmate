@@ -1,7 +1,7 @@
 # XpengMate: TeslaMate's app and dashboards, logging an XPENG.
 #
 # Two images are built locally - `xpengmate` (the Elixir fork) and the Python
-# `engine` (XPENG auth + MQTT telemetry served as Tesla's provider API) - and
+# `engine` (XPENG telemetry served as Tesla's provider API) - and
 # three upstream images run beside them: Postgres, Grafana and Mosquitto.
 #
 # The app talks to the engine, never to XPENG, and the engine never touches the
@@ -68,15 +68,11 @@ services:
     restart: always
     environment:
       - XPENG_VIN=${XPENG_VIN:-}
-      - XPENG_CERT_DIR=/data/certs
-      - XPENG_TENANT_FILE=/data/secrets/xpeng_tenant.json
-      - XPENG_TOKEN_FILE=/data/secrets/xpeng_tokens.json
       - XPENG_PROVIDER_PORT=8201
       - XPENG_PROVIDER_TOKEN=${XPENG_PROVIDER_TOKEN}
-      # Data source: "xpeng" authenticates to the car's cloud directly;
-      # "ha" reads live telemetry from an XPENG Home Assistant integration
-      # instead, for accounts whose one session is already in use there.
-      - XPENG_SOURCE=${XPENG_SOURCE:-xpeng}
+      # Data source: "provider" relays the Tesla-compatible provider of the
+      # XPENG Home Assistant integration; "ha" reads its entities instead.
+      - XPENG_SOURCE=${XPENG_SOURCE:-provider}
       - XPENG_PROVIDER_UPSTREAM_URL=${XPENG_PROVIDER_UPSTREAM_URL:-}
       - XPENG_PROVIDER_UPSTREAM_TOKEN=${XPENG_PROVIDER_UPSTREAM_TOKEN:-}
       - XPENG_ADMIN_PORT=8202
@@ -143,10 +139,9 @@ services:
     environment:
       - AUTH_TOKEN=${GRAFANA_RENDERER_TOKEN:?set GRAFANA_RENDERER_TOKEN in .env}
 
-  # One-shot: `docker compose run --rm history`. It writes only into the
-  # database, through the same schema the app uses.
   # The history service: configures the EVConduit source, runs the importer on
-  # demand or on a timer, and answers "how old is the data".
+  # demand, and answers "how old is the data". It writes into the database
+  # through the same schema the app uses.
   history:
     build: ./history
     image: xpengmate-history:local
@@ -159,7 +154,6 @@ services:
       - XPENG_VIN=${XPENG_VIN:-}
       - XPENG_USABLE_BATTERY_KWH=${XPENG_USABLE_BATTERY_KWH:-}
       - XPENG_CAR_NAME=${XPENG_CAR_NAME:-XPeng}
-      - XPENG_EXPORT_ZIP=${XPENG_EXPORT_ZIP:-/data/exports}
       - HISTORY_CONFIG=/data/config/history.json
       - HISTORY_LAST_RUN=/data/last_run.json
       - HISTORY_LOG=/data/sync.log
@@ -167,10 +161,15 @@ services:
       - HISTORY_EXPORT_LAST_RUN=/data/export_last_run.json
       - HISTORY_EXPORT_DIR=/data/exports/uploaded
       - NOMINATIM_API_HOST=${NOMINATIM_API_HOST:-}
-      # Home Assistant long-term statistics: historical outside temperature.
+      # Home Assistant: the history of the outside temperature, and the odometer and
+      # location history that the drive gap repair needs.
       - XPENG_HA_URL=${XPENG_HA_URL:-}
       - XPENG_HA_TOKEN=${XPENG_HA_TOKEN:-}
-      - XPENG_OUTSIDE_TEMP_ENTITY=${XPENG_OUTSIDE_TEMP_ENTITY:-sensor.xpeng_800783_weather_at_vehicle}
+      - XPENG_OUTSIDE_TEMP_ENTITY=${XPENG_OUTSIDE_TEMP_ENTITY:-}
+      - XPENG_ODOMETER_ENTITY=${XPENG_ODOMETER_ENTITY:-}
+      - XPENG_LOCATION_ENTITY=${XPENG_LOCATION_ENTITY:-}
+      - XPENG_RANGE_ENTITY=${XPENG_RANGE_ENTITY:-}
+      - XPENG_BATTERY_ENTITY=${XPENG_BATTERY_ENTITY:-}
       - TZ=${TZ:-Australia/Sydney}
     volumes:
       - ./data/history:/data

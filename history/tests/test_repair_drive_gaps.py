@@ -1,6 +1,7 @@
 import contextlib
 import sqlite3
 import unittest
+import urllib.error
 from datetime import datetime, timedelta
 from unittest import mock
 
@@ -413,6 +414,16 @@ class RepairDriveGapsTest(unittest.TestCase):
             self.assertIsNone(repairer.settings_from_env(environ))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("XPENG_ODOMETER_ENTITY, XPENG_LOCATION_ENTITY", logs.output[0])
+
+    def test_a_401_of_home_assistant_is_a_refused_token(self):
+        settings = {"ha_url": "http://ha.invalid", "ha_token": "token", "odometer_entity": "sensor.odometer",
+                    "location_entity": "device_tracker.car"}
+        fetch_odometer = repairer.ha_fetchers(settings)[0]
+        for code, error in ((401, repairer.TokenRefused), (500, urllib.error.HTTPError)):
+            answer = urllib.error.HTTPError("http://ha.invalid", code, "", {}, None)
+            with mock.patch.object(repairer.urllib.request, "urlopen", side_effect=answer), \
+                    self.assertRaises(error):
+                fetch_odometer(at(10, 8), at(10, 9))
 
     def test_flat_odometer_for_15_minutes_splits_into_two_inserted_drives(self):
         self.drive(*PREVIOUS_DRIVE)

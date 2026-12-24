@@ -23,9 +23,12 @@ from typing import Any
 import aiohttp
 import psycopg
 
+from repair_drive_gaps import TokenRefused
+
 _LOGGER = logging.getLogger("xpengmate.backfill.temperatures")
 
-DEFAULT_ENTITY = "sensor.xpeng_800783_weather_at_vehicle"
+#: Exit code when Home Assistant refuses the token, so the history service stops sending it.
+TOKEN_REFUSED_EXIT = 3
 MATCH_SECONDS = 5400  # half an hour either side of the hourly bucket
 
 
@@ -41,6 +44,8 @@ async def fetch_hourly_temperature(
             await ws.receive()  # auth_required
             await ws.send_json({"type": "auth", "access_token": ha_token})
             auth = json.loads((await ws.receive()).data)
+            if auth.get("type") == "auth_invalid":
+                raise TokenRefused("Home Assistant refused XPENG_HA_TOKEN")
             if auth.get("type") != "auth_ok":
                 raise RuntimeError(f"Home Assistant auth failed: {auth}")
             await ws.send_json(
@@ -52,6 +57,8 @@ async def fetch_hourly_temperature(
                     "statistic_ids": [entity_id],
                     "period": "hour",
                     "types": ["mean"],
+                    # Without this Home Assistant answers in the unit it displays, which can be Fahrenheit.
+                    "units": {"temperature": "\u00b0C"},
                 }
             )
             while True:
@@ -197,7 +204,10 @@ def run() -> int:
     vin = os.environ.get("XPENG_VIN", "")
     ha_url = os.environ.get("XPENG_HA_URL", "")
     ha_token = os.environ.get("XPENG_HA_TOKEN", "")
-    entity = os.environ.get("XPENG_OUTSIDE_TEMP_ENTITY", DEFAULT_ENTITY)
+    entity = os.environ.get("XPENG_OUTSIDE_TEMP_ENTITY", "").strip()
+    if not entity:
+        _LOGGER.info("temperature backfill is off: set XPENG_OUTSIDE_TEMP_ENTITY")
+        return 0
     if not dsn or not vin:
         print("XPENGMATE_DATABASE_URL and XPENG_VIN are required", file=sys.stderr)
         return 2
@@ -233,7 +243,11 @@ def run() -> int:
         start = start.replace(tzinfo=dt.timezone.utc)
         end = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
         _LOGGER.info("fetching hourly statistics %s..%s", start.date(), end.date())
-        buckets = asyncio.run(fetch_hourly_temperature(ha_url, ha_token, entity, start, end))
+        try:
+            buckets = asyncio.run(fetch_hourly_temperature(ha_url, ha_token, entity, start, end))
+        except TokenRefused as error:
+            _LOGGER.error("%s", error)
+            return TOKEN_REFUSED_EXIT
         _LOGGER.info("got %d hourly temperature buckets", len(buckets))
         filled = fill_positions(conn, car_id, buckets)
         drives, charges = update_averages(conn, car_id)

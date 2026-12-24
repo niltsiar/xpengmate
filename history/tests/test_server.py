@@ -453,6 +453,37 @@ class PendingExportZipsTest(_ServerCase):
         )
 
 
+class RefusedHomeAssistantTokenTest(_ServerCase):
+    HA = {"XPENG_HA_URL": "http://ha.invalid", "XPENG_HA_TOKEN": "token"}
+
+    async def backfill(self, exit_code=0):
+        """Runs the temperature backfill and returns how many processes it started."""
+        process = mock.Mock(wait=mock.AsyncMock(return_value=exit_code))
+        with mock.patch.object(server.asyncio, "create_subprocess_exec", return_value=process) as spawn:
+            await self.service._run_temperature_backfill(self.HA, io.StringIO())
+        return spawn.call_count
+
+    async def repair(self, *results):
+        """Runs the repair loop until it ends and returns its number of passes."""
+        with mock.patch.object(server, "DRIVE_REPAIR_INTERVAL", 0), \
+                mock.patch.object(server.repair_drive_gaps, "run", side_effect=results) as run:
+            async with asyncio.timeout(5):
+                await self.service._repair_drive_gaps_forever({})
+        return run.call_count
+
+    async def test_a_token_refused_in_a_repair_is_not_sent_again(self):
+        with self.assertLogs("xpengmate.history.server", "ERROR") as logs:
+            passes = await self.repair([], server.repair_drive_gaps.TokenRefused())
+            self.assertEqual((passes, await self.repair(), await self.backfill()), (2, 0, 0))
+        self.assertEqual(len(logs.records), 1)
+
+    async def test_a_token_refused_in_the_temperature_backfill_is_not_sent_again(self):
+        with self.assertLogs("xpengmate.history.server", "ERROR") as logs:
+            started = await self.backfill(server.backfill_temperatures.TOKEN_REFUSED_EXIT)
+            self.assertEqual((started, await self.backfill(), await self.repair()), (1, 0, 0))
+        self.assertEqual(len(logs.records), 1)
+
+
 class UploadTokenTest(_ServerCase):
     token = "test-token"
     upload_token = "upload-token"

@@ -44,6 +44,7 @@ import logging
 import math
 import os
 import sys
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -116,6 +117,10 @@ _DRIVE_COLUMNS = (
 
 OdometerFetcher = Callable[[datetime, datetime], list[tuple[datetime, str]]]
 LocationFetcher = Callable[[datetime, datetime], list[tuple[datetime, float, float]]]
+
+
+class TokenRefused(RuntimeError):
+    """Home Assistant refused the token. It can ban an address that sends a refused token again."""
 
 
 @dataclass
@@ -652,8 +657,13 @@ def ha_fetchers(
         request = urllib.request.Request(
             url, headers={"Authorization": f"Bearer {settings['ha_token']}"}
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise TokenRefused("Home Assistant refused XPENG_HA_TOKEN (401)") from error
+            raise
 
     def states(entity: str) -> OdometerFetcher:
         def fetch(start: datetime, end: datetime) -> list[tuple[datetime, str]]:
