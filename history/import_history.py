@@ -17,8 +17,9 @@ Idempotency: every inserted row is recorded in `xpengmate_import` under its
 natural key (`VIN:<start>`), and a re-run merges on that key. A known row stays
 and changes only when the source gives it another start or end. A row that the user
 deleted is not imported again. Rows of the live logger, the export import and
-the gap repair have no key of this importer: they are never changed, and a
-record that overlaps one of them is not imported.
+the gap repair have no key of this importer. A record that repeats one of them is
+not imported, and an imported row that repeats one is deleted; its typed cost
+moves to that row. Of such rows only an empty cost and empty tyre pressures are filled.
 """
 
 from __future__ import annotations
@@ -29,13 +30,16 @@ import datetime as dt
 import logging
 import os
 import sys
+import zipfile
 import zlib
+from decimal import Decimal
 from typing import Any, Iterable, Sequence
 
 import psycopg
 
 import export_enrich
 import repair_drive_gaps
+from backfill_teslamate import charge_cost
 from evconduit import Evconduit
 from export_parser import ac_phases
 
@@ -44,11 +48,15 @@ _LOGGER = logging.getLogger("xpengmate.history")
 UTC = dt.timezone.utc
 TYRE_TOLERANCE = dt.timedelta(hours=1)
 
+#: Two writers time the same drive or charge a bit differently, and neighbours can touch:
+#: they recorded the same one when they share this part of the shorter record.
+SAME_RECORD_SHARE = 0.5
+
 Window = tuple[dt.datetime, dt.datetime]
 
 #: What `backfill_teslamate` derives from a start or an end, only where it is NULL.
 DERIVED_AT_EDGE = {
-    "drive": ("position_id", "address_id", "geofence_id", "ideal_range_km", "rated_range_km", "km"),
+    "drive": ("position_id", "address_id", "geofence_id", "ideal_range_km", "rated_range_km"),
     "charging_process": ("rated_range_km",),
     "state": (),
 }
@@ -250,8 +258,16 @@ class Store:
         with self.conn.cursor() as cur:
             rows = row_windows(cur, table, self.car_id)
             tracked = self._tracked(kind)
-            own = {row_id: key for key, row_id in tracked.items() if row_id in rows}
-            others = [window for row_id, window in rows.items() if row_id not in own]
+            own = {row_id: key for key, row_id in sorted(tracked.items()) if row_id in rows}
+            others = {row_id: window for row_id, window in rows.items() if row_id not in own}
+            share = 0.0 if kind == "state" else SAME_RECORD_SHARE
+            if kind == "state":
+                # The app without a live source has one open offline state, from its first start until now.
+                cur.execute(
+                    "SELECT id FROM states WHERE car_id = %s AND state = 'offline' AND end_date IS NULL", (self.car_id,)
+                )
+                for (row_id,) in cur.fetchall():
+                    others.pop(row_id, None)
             listed = {self._key(record["start_date"]) for record in records}
             # The gap repair moved an edge of these, so their end is not the source's.
             repaired: set[int] = set()
@@ -265,15 +281,32 @@ class Store:
                 cur.execute(f"DELETE FROM {table} WHERE id = %s", (row_id,))
                 cur.execute("DELETE FROM xpengmate_import WHERE kind = %s AND source_key = %s", (kind, key))
 
-            for row_id in [row_id for row_id in own if _overlaps(*rows[row_id], others)]:
+            for row_id in list(own):
+                same = [other for other, window in others.items() if _overlaps(*rows[row_id], [window], share)]
+                if not same:
+                    continue
+                if kind == "charging_process":
+                    cost = self._merged_cost(cur, [row_id])
+                    if cost is not None:
+                        cur.execute(
+                            "UPDATE charging_processes SET cost = %s WHERE id = %s AND cost IS NULL", (cost, same[0])
+                        )
                 drop(row_id)
             for record in records:
                 start, end = record["start_date"], record["end_date"]
                 key = self._key(start)
                 row_id = tracked.get(key)
-                if key in tracked and (row_id not in own or row_id in repaired or rows[row_id][1] == end):
+                if key in tracked and (row_id not in own or row_id in repaired):
                     continue
-                if _overlaps(start, end, others):
+                values = {column: value for column, value in record.items() if value is not None}
+                if row_id is not None and rows[row_id][1] == end:
+                    cur.execute(
+                        f"UPDATE {table} SET {', '.join(f'{column} = COALESCE({column}, %s)' for column in values)}"
+                        f" WHERE id = %s AND ({' OR '.join(f'{column} IS NULL' for column in values)})",
+                        (*values.values(), row_id),
+                    )
+                    continue
+                if _overlaps(start, end, others.values(), share):
                     continue
                 stale = [
                     other for other, other_key in own.items()
@@ -291,9 +324,10 @@ class Store:
                         "UPDATE xpengmate_import SET source_key = %s WHERE kind = %s AND source_key = %s",
                         (key, kind, old_key),
                     )
+                if kind == "charging_process" and row_id is not None:
+                    values["cost"] = self._merged_cost(cur, [row_id, *stale])
                 for other in stale:
                     drop(other)
-                values = {column: value for column, value in record.items() if value is not None}
                 if row_id is None:
                     values["car_id"] = self.car_id
                     cur.execute(
@@ -314,10 +348,28 @@ class Store:
                         f"UPDATE {table} SET {', '.join(f'{column} = %s' for column in values)} WHERE id = %s",
                         (*values.values(), row_id),
                     )
+                    if kind == "drive":
+                        # Measured between the old start and end.
+                        cur.execute("DELETE FROM xpengmate_drive_energy WHERE drive_id = %s", (row_id,))
                     rows[row_id] = (start, end)
                     updated.add(row_id)
         _LOGGER.info("Merged %s: %d new, %d with a new start or end, %d in all", table, len(added), len(updated), len(own))
         return {row_id: rows[row_id] for row_id in own}, added, updated
+
+    @staticmethod
+    def _merged_cost(cur: Any, process_ids: list[int]) -> Decimal | None:
+        """The sum of the costs, or None when no user typed one: the backfill prices the new record."""
+        cur.execute(
+            "SELECT cp.cost, g.billing_type, g.cost_per_unit, g.session_fee,"
+            " cp.charge_energy_used, cp.charge_energy_added, cp.duration_min"
+            " FROM charging_processes cp LEFT JOIN geofences g ON g.id = cp.geofence_id"
+            f" WHERE cp.id IN ({', '.join(['%s'] * len(process_ids))}) AND cp.cost IS NOT NULL",
+            tuple(process_ids),
+        )
+        costs = [(Decimal(str(cost)), charge_cost(*billing)) for cost, *billing in cur.fetchall()]
+        if all(cost == automatic for cost, automatic in costs):
+            return None
+        return sum((cost for cost, _automatic in costs), Decimal(0))
 
     def merge_positions(
         self, points: list[dict[str, Any]], drives: dict[int, Window]
@@ -328,6 +380,7 @@ class Store:
         by_time: list[tuple[dt.datetime, int]] = []
         other_dates: set[dt.datetime] = set()
         inserted = 0
+        gained: dict[int, list[dt.datetime]] = {}
         with self.conn.cursor() as cur:
             tracked = self._tracked("position")
             own = set(tracked.values())
@@ -340,6 +393,8 @@ class Store:
                 if linked is not None and not (linked in drives and not drives[linked][0] <= when <= drives[linked][1]):
                     continue
                 drive_id = _containing_drive(windows, starts, when)
+                if drive_id is not None:
+                    gained.setdefault(drive_id, []).append(when)
                 if drive_id != linked:
                     cur.execute("UPDATE positions SET drive_id = %s WHERE id = %s", (drive_id, position_id))
             for point in points:
@@ -352,6 +407,9 @@ class Store:
                     continue
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     continue
+                drive_id = _containing_drive(windows, starts, when)
+                if drive_id is not None:
+                    gained.setdefault(drive_id, []).append(when)
                 cur.execute(
                     """
                     INSERT INTO positions
@@ -366,7 +424,7 @@ class Store:
                         as_int(point.get("speed_kmh")),
                         as_int(point.get("altitude_m")),
                         self.car_id,
-                        _containing_drive(windows, starts, when),
+                        drive_id,
                     ),
                 )
                 position_id = int(cur.fetchone()[0])
@@ -374,6 +432,13 @@ class Store:
                 tracked[self._key(when)] = position_id
                 by_time.append((when, position_id))
                 inserted += 1
+            for drive_id, dates in gained.items():
+                for edge, outside, when in (("start", ">", min(dates)), ("end", "<", max(dates))):
+                    cur.execute(
+                        f"UPDATE drives SET {', '.join(f'{edge}_{name} = NULL' for name in DERIVED_AT_EDGE['drive'])}"
+                        f" WHERE id = %s AND (SELECT date FROM positions WHERE id = {edge}_position_id) {outside} %s",
+                        (drive_id, when),
+                    )
         _LOGGER.info("Imported %d positions", inserted)
         by_time.sort()
         return by_time
@@ -645,9 +710,13 @@ def row_windows(cursor: Any, table: str, car_id: int) -> dict[int, Window]:
     }
 
 
-def _overlaps(start: dt.datetime, end: dt.datetime, windows: Iterable[Window]) -> bool:
-    """Whether the span shares time with a window; a shared boundary is no overlap."""
-    return any(start < other_end and end > other_start for other_start, other_end in windows)
+def _overlaps(start: dt.datetime, end: dt.datetime, windows: Iterable[Window], share: float = 0.0) -> bool:
+    """Whether a window shares time with the span: at least ``share`` of the shorter one, and more than a boundary."""
+    for other_start, other_end in windows:
+        common = min(end, other_end) - max(start, other_start)
+        if common > dt.timedelta(0) and common >= share * min(end - start, other_end - other_start):
+            return True
+    return False
 
 
 def _containing_drive(
@@ -737,6 +806,18 @@ def derive_states(
 # -- entry point ---------------------------------------------
 
 
+def join_export(store: Store, export_zip: str) -> None:
+    """Fill battery, odometer and range of the positions from the newest zip of a file or directory."""
+    if not export_zip:
+        return
+    try:
+        matched = export_enrich.enrich(store, export_zip)
+    except (FileNotFoundError, zipfile.BadZipFile) as error:
+        _LOGGER.warning("the export zips are not joined onto the positions: %s", error)
+        return
+    _LOGGER.info("Export joined onto %d positions", matched)
+
+
 def run(args: argparse.Namespace) -> int:
     dsn = args.database_url or os.environ.get("XPENGMATE_DATABASE_URL", "")
     supabase_url = args.supabase_url or os.environ.get("SUPABASE_URL", "")
@@ -760,14 +841,7 @@ def run(args: argparse.Namespace) -> int:
         store.prepare()
         store.merge(trips, sessions, positions, tyres, derive_states(trips, sessions, positions))
         store.conn.commit()
-        if export_zip:
-            matched = export_enrich.enrich(store, export_enrich.resolve_zip(export_zip))
-            _LOGGER.info("Export joined onto %d positions", matched)
-        else:
-            _LOGGER.info(
-                "No XPENG export zip supplied; positions keep GPS only "
-                "(set XPENG_EXPORT_ZIP to fill battery/odometer/range)"
-            )
+        join_export(store, export_zip)
         _LOGGER.info("History import complete")
     finally:
         store.close()

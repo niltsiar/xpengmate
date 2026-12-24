@@ -35,8 +35,11 @@ CREATE TABLE positions (
     id INTEGER PRIMARY KEY, car_id INTEGER, drive_id INTEGER REFERENCES drives ON DELETE SET NULL,
     date TIMESTAMP, latitude REAL, longitude REAL, speed INTEGER, elevation INTEGER, battery_level INTEGER,
     tpms_pressure_fl REAL, tpms_pressure_fr REAL, tpms_pressure_rl REAL, tpms_pressure_rr REAL);
+CREATE TABLE geofences (
+    id INTEGER PRIMARY KEY, name TEXT, latitude REAL, longitude REAL, billing_type TEXT, cost_per_unit REAL,
+    session_fee REAL, inserted_at TIMESTAMP, updated_at TIMESTAMP);
 CREATE TABLE charging_processes (
-    id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP,
+    id INTEGER PRIMARY KEY, car_id INTEGER, geofence_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP,
     charge_energy_added REAL, charge_energy_used REAL, start_battery_level INTEGER,
     end_battery_level INTEGER, duration_min INTEGER, start_ideal_range_km REAL, end_ideal_range_km REAL,
     start_rated_range_km REAL, end_rated_range_km REAL,
@@ -175,11 +178,12 @@ class MergeTest(_MergeCase):
         live_id = self.insert("drives", start_date=at(12, 5), end_date=at(12, 31), distance=11.0)
         self.insert("positions", date=at(12, 10), latitude=13.0, longitude=35.0, drive_id=live_id,
                     tpms_pressure_fl=2.7)
+        self.sql("UPDATE positions SET drive_id = %s WHERE id = %s", live_id, position_id)
         self.export_row("drives", "export-drive", at(14, 1), at(14, 29), distance=9.0)
         self.export_row("charging_processes", "export-charge", at(16), at(17), position_id=position_id)
         before = self.snapshot()
 
-        self.sync(**source)
+        self.sync(**{**source, "positions": [*source["positions"], point(at(12, 10))]})
 
         self.assertEqual(self.snapshot(), before)
         self.assertEqual([len(before[name]) for name in ("drives", "charging_processes", "charges", "states")],
@@ -215,6 +219,7 @@ class MergeTest(_MergeCase):
             self.sql("SELECT end_date, charge_energy_added, end_battery_level, cost FROM charging_processes"),
             [(at(10), 20.0, 60, 12.5)],
         )
+        self.assertEqual(self.sql("SELECT count(*) FROM charges"), [(3,)])
 
     def test_a_drive_whose_end_the_gap_repair_moved_keeps_that_end(self):
         self.sync([trip(at(8), at(8, 30))])
@@ -222,8 +227,10 @@ class MergeTest(_MergeCase):
         self.sql("UPDATE drives SET end_date = %s, distance = 14", at(8, 40))
         self.sql("INSERT INTO xpengmate_drive_repairs (car_id, drive_id, kind, km_from, km_to, estimated, created_at)"
                  " VALUES (%s, %s, 'extended_end', 10, 14, %s, %s)", self.car_id(), drive_id, True, at(9))
-        self.sync([trip(at(8), at(8, 30))])
-        self.assertEqual(self.sql("SELECT end_date, distance FROM drives"), [(at(8, 40), 14.0)])
+        for start in (at(8), at(7, 55)):
+            self.sync([trip(start, at(8, 30))])
+            self.assertEqual(self.sql("SELECT start_date, end_date, distance FROM drives"),
+                             [(at(8), at(8, 40), 14.0)])
 
     def test_a_new_record_that_overlaps_an_open_live_row_is_skipped(self):
         self.sync()
@@ -262,6 +269,76 @@ class MergeTest(_MergeCase):
         self.sync([trip(at(8), at(8, 20))], positions=points)
         self.assertEqual(self.sql("SELECT start_position_id, end_position_id FROM drives"), [(first, None)])
         self.assertEqual(self.sql("SELECT drive_id FROM positions ORDER BY date"), [(drive_id,), (None,)])
+
+    def test_a_typed_cost_moves_to_the_charge_that_stays(self):
+        self.sync()
+        for joined in (session(at(7, 59), at(10)), session(at(8), at(10))):
+            with self.subTest("the source joins two charges", start=joined["started_at"]):
+                self.sql("DELETE FROM charging_processes")
+                self.sql("DELETE FROM xpengmate_import")
+                self.sync(sessions=[session(at(8), at(9)), session(at(9, 30), at(10))])
+                self.sql("UPDATE charging_processes SET cost = 12.5 WHERE start_date = %s", at(9, 30))
+                self.sync(sessions=[joined])
+                self.assertEqual(self.sql("SELECT end_date, cost FROM charging_processes"), [(at(10), 12.5)])
+        self.sync(sessions=[session(at(11), at(12))])
+        self.sql("UPDATE charging_processes SET cost = 7 WHERE start_date = %s", at(11))
+        self.export_row("charging_processes", "export-charge", at(11, 1), at(12))
+        self.sync(sessions=[session(at(11), at(12))])
+        self.assertEqual(self.sql("SELECT cost FROM charging_processes WHERE start_date > %s", at(10, 30)), [(7,)])
+
+    def test_an_automatic_cost_is_dropped_when_the_energy_grows(self):
+        self.sync(sessions=[session(at(9), at(9, 30), 10.0)])
+        geofence_id, = self.sql(
+            "INSERT INTO geofences (name, latitude, longitude, billing_type, cost_per_unit, inserted_at, updated_at)"
+            " VALUES ('home', 13, 35, 'per_kwh', 0.25, %s, %s) RETURNING id", at(1), at(1))[0]
+        self.sql("UPDATE charging_processes SET geofence_id = %s, cost = 2.5", geofence_id)
+        self.sync(sessions=[session(at(9), at(10), 20.0)])
+        self.assertEqual(self.sql("SELECT charge_energy_added, cost FROM charging_processes"), [(20.0, None)])
+
+    def test_a_value_that_the_source_adds_later_fills_only_an_empty_column(self):
+        self.sync([trip(at(8), at(8, 30), None)], [session(at(9), at(10), None, soc_end=None)])
+        self.sql("UPDATE charging_processes SET end_battery_level = 61")
+        self.sync([trip(at(8), at(8, 30), 15.0)], [session(at(9), at(10), 20.0)])
+        self.assertEqual(self.sql("SELECT distance FROM drives"), [(15.0,)])
+        self.assertEqual(self.sql("SELECT charge_energy_added, end_battery_level FROM charging_processes"),
+                         [(20.0, 61)])
+
+    def test_neighbours_that_share_a_second_are_two_drives(self):
+        self.sync()
+        self.insert("drives", start_date=at(8, 59), end_date=at(9, 40))
+        for _run in range(2):
+            self.sync([trip(at(8), at(9))])
+            self.assertEqual(self.windows("drives"), [(at(8), at(9)), (at(8, 59), at(9, 40))])
+
+    def test_a_late_point_and_a_moved_end_drop_what_the_old_end_gave(self):
+        self.sync([trip(at(8), at(9))], positions=[point(at(8, 5)), point(at(8, 20))])
+        first, last = (row[0] for row in self.sql("SELECT id FROM positions ORDER BY date"))
+        drive_id, = self.sql("SELECT id FROM drives")[0]
+        self.sql("UPDATE drives SET start_position_id = %s, end_position_id = %s", first, last)
+        self.sql("INSERT INTO xpengmate_drive_energy (drive_id, energy_used_kwh, energy_recovered_kwh)"
+                 " VALUES (%s, 3.5, 0.5)", drive_id)
+        self.sync([trip(at(8), at(9))], positions=[point(at(8, 55))])
+        self.assertEqual(self.sql("SELECT start_position_id, end_position_id FROM drives"), [(first, None)])
+        self.assertEqual(self.sql("SELECT count(*) FROM xpengmate_drive_energy"), [(1,)])
+        self.sync([trip(at(8), at(9, 30))])
+        self.assertEqual(self.sql("SELECT count(*) FROM xpengmate_drive_energy"), [(0,)])
+
+    def test_the_open_offline_state_of_an_app_without_a_live_source_blocks_no_state(self):
+        self.sync()
+        self.insert("states", state="offline", start_date=at(8))
+        self.sync(state_spans=[span("online", at(9), at(10)), span("asleep", at(10), at(12))])
+        self.assertEqual(self.sql("SELECT state FROM states ORDER BY start_date"),
+                         [("offline",), ("online",), ("asleep",)])
+
+    def test_a_supabase_sync_is_stored_also_without_an_export_zip_in_the_directory(self):
+        source = mock.Mock()
+        source.trips.return_value = [trip(at(8), at(8, 30))]
+        for name in ("charging_sessions", "positions", "tyre_pressures"):
+            getattr(source, name).return_value = []
+        with mock.patch.object(import_history, "Evconduit", return_value=source):
+            self.assertEqual(import_history.main(
+                ["--database-url", "postgresql://test", "--vin", VIN, "--export-zip", "/nonexistent"]), 0)
+        self.assertEqual(self.windows("drives"), [(at(8), at(8, 30))])
 
     def test_a_row_that_the_source_no_longer_lists_is_kept(self):
         self.sync([trip(at(8), at(8, 30))], [session(at(9), at(10))], state_spans=[span("online", at(8), at(10))])

@@ -58,6 +58,16 @@ class RunTest(unittest.TestCase):
                 connect.assert_not_called()
                 fetch.assert_not_called()
 
+    def test_a_refused_token_has_its_own_exit_code(self):
+        environment = {**self.ENVIRONMENT, "XPENG_OUTSIDE_TEMP_ENTITY": "sensor.xpeng_123456_outside"}
+        with mock.patch.dict(os.environ, environment, clear=True), \
+                mock.patch.object(backfill_temperatures.psycopg, "connect") as connect, \
+                mock.patch.object(backfill_temperatures, "fetch_hourly_temperature",
+                                  side_effect=backfill_temperatures.TokenRefused("401")):
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+            cursor.fetchone.side_effect = [(1,)] + [(HOUR.replace(tzinfo=None),)] * 3
+            self.assertEqual(backfill_temperatures.run(), backfill_temperatures.TOKEN_REFUSED_EXIT)
+
 
 if __name__ == "__main__":
     unittest.main()

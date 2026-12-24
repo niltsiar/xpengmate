@@ -18,7 +18,7 @@ import sys
 from datetime import datetime, timezone
 from typing import Any
 
-from import_history import Store, naive_utc
+from import_history import Store, join_export, naive_utc
 from xpeng_api import ApiError, XpengDataApi, build_curve
 
 _LOGGER = logging.getLogger("xpengmate.history.api")
@@ -103,6 +103,7 @@ def run() -> int:
         store.prepare()
         store.merge(trips, sessions, positions, tyres, state_intervals(spans))
         store.conn.commit()
+        join_export(store, os.environ.get("XPENG_EXPORT_ZIP", ""))
     finally:
         store.close()
     _LOGGER.info("EVConduit data API import complete")

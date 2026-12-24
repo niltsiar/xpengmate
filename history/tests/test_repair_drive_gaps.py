@@ -670,6 +670,9 @@ class HomeAssistantPayloadTest(unittest.TestCase):
             repairer.odometer_records(odometer),
             [(at(11, 15), "10487"), (at(11, 15, 57, 17, 500), "unavailable")],
         )
+        odometer[0][0]["attributes"] = {"unit_of_measurement": "mi"}
+        self.assertEqual([state for _when, state in repairer.odometer_records(odometer)],
+                         [str(10487 * 1.609344), "unavailable"])
         tracker = [[
             {"state": "home", "attributes": {"latitude": 12.0, "longitude": 34.0},
              "last_changed": "2026-03-11T14:00:00+00:00", "last_updated": "2026-03-11T16:55:00+00:00"},

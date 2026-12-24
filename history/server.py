@@ -10,9 +10,8 @@ Two sources, deliberately different in what they can reach:
 
 * ``supabase`` - EVConduit's own database through PostgREST with a service-role
   key. Complete history, including the GPS logger's positions.
-* ``api`` - EVConduit's public user API with an xpengcardata API key. No
-  pagination exists on that API, so it sees the newest ~200 trips and charges
-  and their per-trip GPS tracks - enough for a recent window, not a backfill.
+* ``api`` - EVConduit's data API with the API key of a normal account. It is
+  paged with a cursor, so it gives the full history too.
 """
 
 from __future__ import annotations
