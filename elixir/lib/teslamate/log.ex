@@ -593,12 +593,12 @@ defmodule TeslaMate.Log do
   end
 
   # A poll takes the elevation of the terrain, a stream position that of the
-  # car, or of the terrain if the car sent none. Vehicle decides at insert, in the order the positions arrive; a
-  # stream position that arrives late can show by date that a poll it counted
-  # in a stream gap lay in none. That poll's terrain elevation is removed
-  # before the ascent and descent count it. A poll outside a stream gap in the
-  # order of arrival too got its elevation while the car was not streaming,
-  # and keeps it.
+  # car, or of the terrain if the car sent none. Vehicle decides at insert, in
+  # the order the positions arrive; a stream position that arrives late can show
+  # by date that a poll it counted in a stream gap lay in none. That poll's
+  # terrain elevation is removed before the ascent and descent count it. A poll
+  # outside a stream gap in the order of arrival too got its elevation while the
+  # car was not streaming, and keeps it.
   defp remove_terrain_elevation_outside_stream_gaps(drive_id) do
     {_count, nil} =
       from(position in Position,
