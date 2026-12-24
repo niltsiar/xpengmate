@@ -140,10 +140,23 @@ class ProviderRelayTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(health["source"], "provider")
         self.assertTrue(health["upstream"]["ok"])
 
+    async def test_token_endpoint_answers_only_a_caller_with_the_token(self) -> None:
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            with self.subTest(headers=headers):
+                async with aiohttp.ClientSession() as session:
+                    async with session.post(
+                        f"{self.base}/oauth2/v3/token",
+                        headers=headers,
+                        json={"grant_type": "refresh_token", "refresh_token": "wrong"},
+                    ) as response:
+                        self.assertEqual(response.status, 401)
+                        self.assertNotIn(LOCAL_TOKEN, await response.text())
+
     async def test_token_endpoint_is_local(self) -> None:
         async with aiohttp.ClientSession() as session:
             async with session.post(
                 f"{self.base}/oauth2/v3/token",
+                headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
                 json={"grant_type": "refresh_token", "refresh_token": None},
             ) as response:
                 self.assertEqual(response.status, 200)

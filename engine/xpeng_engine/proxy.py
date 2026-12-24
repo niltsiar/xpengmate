@@ -188,6 +188,9 @@ class ProviderProxy:
         )
 
     async def _handle_token(self, request: "web.Request") -> "web.Response":
+        # TeslaMate sends its TOKEN as a bearer header on this request too.
+        if not self._authorized(request):
+            return self._unauthorized()
         token = self._local_token or "relay"
         return web.json_response(
             {
