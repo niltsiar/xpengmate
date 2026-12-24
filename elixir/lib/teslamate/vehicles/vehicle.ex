@@ -1867,6 +1867,10 @@ defmodule TeslaMate.Vehicles.Vehicle do
   end
 
   defp create_position(%Stream.Data{} = stream_data, %Data{}, _opts) do
+    elevation =
+      stream_data.elevation ||
+        recorded_elevation(@terrain.get_elevation({stream_data.est_lat, stream_data.est_lng}))
+
     %{
       date: stream_data.time,
       latitude: stream_data.est_lat,
@@ -1874,13 +1878,13 @@ defmodule TeslaMate.Vehicles.Vehicle do
       power: stream_data.power,
       speed: Convert.mph_to_kmh(stream_data.speed),
       battery_level: stream_data.soc,
-      elevation: stream_data.elevation,
+      elevation: elevation,
       odometer: Convert.miles_to_km(stream_data.odometer, 6)
     }
   end
 
   # While streaming, a drive's elevation comes from its stream positions, the
-  # car's elevation. A poll position gets the terrain elevation only in a
+  # car's elevation, or the terrain's if the car sends none. A poll position gets the terrain elevation only in a
   # stream gap, a stretch without them (Log.in_stream_gap?/1). That is a
   # trade-off: each gap adds a step from the car's elevation to the terrain's
   # and one back to the drive's ascent and descent, against the gap's profile
