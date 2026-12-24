@@ -72,6 +72,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
               # The database may hold an open charging process that is not the
               # current one: unknown at the start, looked up until none is left.
               charge_left_open?: true,
+              # The last poll of the current charging process with a session energy.
+              last_charge_poll: nil,
               current_update: nil,
               # Sub-state while :driving: :available | {:unavailable, n} | {:offline, last_vehicle}.
               # nil whenever the vehicle is not in the :driving state (see reset_activity/1).
@@ -97,6 +99,9 @@ defmodule TeslaMate.Vehicles.Vehicle do
   # The longest gap between two charges of one charging process. An open one
   # whose last charge is older has ended.
   @charge_gap_max_min 60
+
+  # After this long without a poll the car may have left and charge again.
+  @charge_silence_max_min 5
 
   @models_with_prefix ~w(S X 3 Y)
 
@@ -1212,9 +1217,14 @@ defmodule TeslaMate.Vehicles.Vehicle do
         :charging,
         %Data{current_charging_process: cproc} = data
       ) do
-    data = %{data | last_used: data.deps.clock.utc_now()}
+    another_charge? = another_charge?(vehicle, data)
+    data = %{data | last_used: data.deps.clock.utc_now()} |> charge_polled(vehicle)
 
     case vehicle do
+      %Vehicle{} when another_charge? ->
+        {:next_state, :start, reset_activity(data),
+         {:next_event, :internal, {:update, {:online, vehicle}}}}
+
       %Vehicle{charge_state: %Charge{charging_state: charging_state}}
       when charging_state in ["Starting", "Charging"] ->
         :ok = insert_charge(cproc, vehicle, data)
@@ -2034,6 +2044,28 @@ defmodule TeslaMate.Vehicles.Vehicle do
       (is_nil(energy_added) or energy_added >= last_energy_added - 0.01)
   end
 
+  # Whether the car charges, or charged, a second time after the last poll of
+  # the current charging process. Sent to :start, the poll closes that charging
+  # process and starts its own, see same_charge?/3. Unlike there, a silence of
+  # over an hour alone does not end the charge: its energy would be lost.
+  defp another_charge?(%Vehicle{}, %Data{import?: true}), do: false
+
+  defp another_charge?(%Vehicle{} = vehicle, %Data{last_charge_poll: %Vehicle{} = last}) do
+    silence = DateTime.diff(charge_date(vehicle), charge_date(last))
+    [km, last_km] = for v <- [vehicle, last], do: Convert.miles_to_km(v.vehicle_state.odometer, 6)
+    [kwh, last_kwh] = for v <- [vehicle, last], do: v.charge_state.charge_energy_added
+
+    silence > @charge_silence_max_min * 60 and
+      ((nil not in [km, last_km] and abs(km - last_km) >= 0.1) or
+         (nil not in [kwh, last_kwh] and kwh < last_kwh - 0.01))
+  end
+
+  defp charge_polled(%Data{} = data, %Vehicle{charge_state: %Charge{charge_energy_added: nil}}),
+    do: data
+
+  defp charge_polled(%Data{} = data, %Vehicle{} = vehicle),
+    do: %Data{data | last_charge_poll: vehicle}
+
   defp within_charge_gap?(date, %Log.Charge{date: last_date}),
     do: abs(DateTime.diff(date, last_date)) <= @charge_gap_max_min * 60
 
@@ -2355,7 +2387,8 @@ defmodule TeslaMate.Vehicles.Vehicle do
        | last_state_change: state_change_date(vehicle, data),
          last_used: data.deps.clock.utc_now(),
          current_charging_process: cproc,
-         charge_left_open?: false
+         charge_left_open?: false,
+         last_charge_poll: vehicle
      }, [broadcast_summary(), schedule_fetch(5, data), schedule_position_storing(data)]}
   end
 
@@ -2523,6 +2556,7 @@ defmodule TeslaMate.Vehicles.Vehicle do
       | current_drive: nil,
         current_charging_process: nil,
         charge_left_open?: data.charge_left_open? or data.current_charging_process != nil,
+        last_charge_poll: nil,
         current_update: nil,
         driving_status: nil,
         polls_since_stream_position: 0,

@@ -250,6 +250,74 @@ defmodule TeslaMate.Vehicles.Vehicle.ChargingSyncTest do
     end
   end
 
+  # No restart: the vehicle process waits in the middle of a charge.
+  describe "a silence in the middle of a charge" do
+    @describetag :capture_log
+
+    setup do
+      %{car: car_fixture(), ts: DateTime.to_unix(DateTime.utc_now(), :millisecond)}
+    end
+
+    for {what, state, kwh, odometer} <- [
+          {"the session energy dropped", "Charging", 0.5, 1000},
+          {"the car has moved", "Charging", 4.2, 1001}
+        ] do
+      test "ends the charging process if #{what}", %{test: name, car: car, ts: ts} do
+        last_ts = ts + 20_000
+        next_ts = last_ts + 30 * 60_000
+
+        run(name, car, [
+          charge(ts, "Charging", 4.0),
+          charge(last_ts, "Charging", 4.1),
+          charge(next_ts, unquote(state), unquote(kwh), unquote(odometer))
+        ])
+
+        assert [old, new] = eventually(&(length(&1) == 2))
+        assert old.end_date == date(last_ts)
+        assert Decimal.equal?(old.charge_energy_added, "0.1")
+        assert %{end_date: nil, charges: [_]} = new
+        assert new.start_date == date(next_ts)
+      end
+    end
+
+    test "ends the charging process if the new session energy arrives late",
+         %{test: name, car: car, ts: ts} do
+      next_ts = ts + 30 * 60_000
+
+      run(name, car, [
+        charge(ts, "Charging", 4.0),
+        charge(next_ts, "Charging", nil),
+        charge(next_ts + 20_000, "Charging", 0.5)
+      ])
+
+      assert [%{charges: [_]} = old, %{end_date: nil}] = eventually(&(length(&1) == 2))
+      assert old.end_date == date(ts)
+    end
+
+    test "leaves out the end of a charge it hides", %{test: name, car: car, ts: ts} do
+      run(name, car, [
+        charge(ts, "Charging", 4.0),
+        charge(ts + 20_000, "Charging", 4.1),
+        charge(ts + 30 * 60_000, "Complete", 0.5)
+      ])
+
+      assert [cproc] = eventually(&match?([%{end_date: %DateTime{}}], &1))
+      assert cproc.end_date == date(ts + 20_000)
+    end
+
+    test "stays in the charging process of the same charge", %{test: name, car: car, ts: ts} do
+      run(name, car, [
+        charge(ts, "Charging", 4.0),
+        charge(ts + 90 * 60_000, "Charging", 9.0),
+        charge(ts + 91 * 60_000, "Complete", 9.1)
+      ])
+
+      assert [cproc] = eventually(&match?([%{end_date: %DateTime{}}], &1))
+      assert cproc.end_date == date(ts + 91 * 60_000)
+      assert Decimal.equal?(cproc.charge_energy_added, "5.1")
+    end
+  end
+
   defp run(name, car, events, opts \\ []) do
     events = Enum.map(events, &{:ok, &1}) ++ [fn -> Process.sleep(10_000) end]
     opts = [car: car, log: false, locations: false] ++ opts
