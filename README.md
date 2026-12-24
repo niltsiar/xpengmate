@@ -10,11 +10,10 @@ XpengMate keeps everything that makes TeslaMate useful — its database schema,
 web app, MQTT/Home Assistant integration and Grafana dashboards — and replaces
 the Tesla data path with an XPENG one:
 
-* a **live engine** (Python) either authenticates to XPENG's cloud itself or
-  relays the Tesla-compatible provider published by the
+* a **live engine** (Python) reads the
   [xpengtoolkit](https://github.com/xpengtoolkit/xpengtoolkit) Home Assistant
-  integration (0.6.16+), then serves TeslaMate over Tesla's own "fleet provider"
-  API;
+  integration, through its Tesla-compatible provider (0.6.16+) or its entities,
+  and serves TeslaMate over Tesla's own "fleet provider" API;
 * an optional **history import** pulls drives, charging sessions, states and GPS
   positions from [EVConduit](https://evconduit.com) — by API key for a normal
   account, or from its database for an operator;
@@ -40,8 +39,8 @@ Nothing about the car is invented: a field XPENG does not report is stored as
 * **TeslaMate's dashboards**, rebranded and 24 provisioned: Overview, Drives,
   Drive Stats, Charges, Charging Stats, Battery Health, Efficiency, Locations,
   Mileage, States, Timeline, Database Information and the reports folders.
-* **A settings page** at `/xpengmate` in the app for the live source, XPENG
-  credentials, outside-temperature sensor, history credentials/sync and export
+* **A settings page** at `/xpengmate` in the app for the live source,
+  history credentials/sync and export
   uploads — no SSH required for day-to-day changes.
 * **Home Assistant integration** via MQTT (same topics as TeslaMate) plus a
   branded app UI, logo and Grafana theme.
@@ -51,13 +50,13 @@ Nothing about the car is invented: a field XPENG does not report is stored as
 ## How it fits together
 
 ```
-XPENG cloud / xpengtoolkit integration          EVConduit (API key or DB)
+    xpengtoolkit integration                    EVConduit (API key or DB)
               |                                          |
               v                                          v
    engine :8201  (Tesla provider API)        history :8100 (import + freshness)
    - provider relay (recommended)             - EVConduit API/Postgres import
-   - or native XPENG cloud engine              - XPENG export-zip import
-   - or HA entity websocket                   - derived-column backfill
+   - or HA entity websocket                   - XPENG export-zip import
+                                              - derived-column backfill
               |                                          |
               +------------------+-----------------------+
                                  v
@@ -82,7 +81,7 @@ chmod 600 .env
 # GRAFANA_DATABASE_PASS, GRAFANA_ADMIN_PASSWORD, GRAFANA_RENDERER_TOKEN,
 # XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
 # RELEASE_COOKIE (openssl rand -hex 24)
-mkdir -p data/engine/{certs,secrets,state}
+mkdir -p data/engine
 
 DOCKER_BUILDKIT=1 docker-compose build     # BuildKit is required (COPY --chmod)
 docker-compose up -d
@@ -105,16 +104,15 @@ curl -I http://localhost:4100/         # app
 ./scripts/smoke-test.sh                # assertions for engine, app, history, Grafana
 ```
 
-## Live data: three ways
+## Live data: two ways
 
-XPENG allows **one live session per account**, so these are alternatives, not
-layers. Use a dedicated account (share the car to it) for XpengMate.
+XPENG allows **one live session per account**. The xpengtoolkit integration in
+Home Assistant holds it, and XpengMate reads the integration.
 
 | Source | How | When to use |
 |---|---|---|
 | `provider` *(recommended)* | The xpengtoolkit 0.6.16+ integration's own Tesla-compatible provider is enabled in Home Assistant (port 8200); XpengMate relays it, swapping in the provider token. | You already run the xpengtoolkit integration and want one owner of the XPENG session. |
-| `xpeng` *(unsupported, development only)* | The engine authenticates to XPENG's cloud itself with the app-tier mTLS certificates, tenant key pool and account tokens. Not exposed in the settings UI: the credentials break whenever the XPENG app changes and the provider relay is the maintained path. | Only for engine development, configured by environment variables; do not deploy it for a normal installation. |
-| `ha` | The engine subscribes to `state_changed` over Home Assistant's websocket and reconstructs the telemetry tree from the integration's entities. | Fallback when the provider option is not enabled. |
+| `ha` | The engine subscribes to `state_changed` over Home Assistant's websocket and reconstructs the telemetry tree from the integration's entities. Charges need the sensor `sensor.<prefix>_charge_session_energy`. | Fallback when the provider option is not enabled. |
 
 ```yaml
 # provider relay (recommended)
@@ -122,15 +120,18 @@ XPENG_SOURCE=provider
 XPENG_PROVIDER_UPSTREAM_URL=http://<ha-host>:8200
 XPENG_PROVIDER_UPSTREAM_TOKEN=<provider token>
 
-# or native XPENG cloud
-XPENG_SOURCE=xpeng
-
 # or HA entity websocket
 XPENG_SOURCE=ha
 XPENG_HA_URL=http://<ha-host>:8123
 XPENG_HA_TOKEN=<long-lived read-only token>
-XPENG_HA_ENTITY_PREFIX=xpeng_800783
+XPENG_HA_ENTITY_PREFIX=xpeng_123456
 ```
+
+With the `ha` source, a drive or a charge whose newest data is older than 10
+minutes is reported as offline, and TeslaMate ends the drive 15 minutes after its
+last data. A shorter gap, such as a restart of Home Assistant, ends neither. When
+Home Assistant refuses the token, the engine does not send it again until it
+restarts.
 
 The relay forwards TeslaMate's read routes and the streaming websocket to the
 integration's provider, answers the token endpoint locally, and adds three
@@ -170,13 +171,9 @@ pieces of XPENG-specific enrichment:
 `/xpengmate` is the configuration page; changes are applied by restarting the
 engine (a few seconds).
 
-* **Live source** — pick provider/native/HA, enter the provider URL and token,
-  "Test source" before saving, and set the **outside-temperature entity**
-  (e.g. `sensor.xpeng_800783_weather_at_vehicle`). A new URL needs its token
+* **Live source** — pick provider/HA, enter the provider URL and token,
+  and use "Test source" before saving. A new URL needs its token
   again: a stored token goes only to the address it was stored for.
-* **XPENG credentials (native engine)** — upload the three app-tier PEMs, the
-  tenant key pool and the token pair. Files are written mode `0600` on the
-  engine's volume and never shown back.
 * **History from EVConduit** — configure the source, "Sync now", and read data
   age: per-table row counts, newest row per table and the lag to the EVConduit
   source. See the credential table below.
@@ -184,27 +181,6 @@ engine (a few seconds).
   form, with feedback listing the selected files); the result reports new
   files, duplicates, added/extended/covered drives and charges, and explains
   when nothing new was needed.
-
-## Native engine (unsupported / development only)
-
-The native XPENG-cloud path is **not supported and its configuration is hidden
-from the settings page**. It needs app-tier credentials that have to be
-re-extracted from a specific XPENG app release, and it stops working when that
-app changes; the Home Assistant provider relay is the maintained path. The files
-below are only relevant to engine development (`XPENG_SOURCE=xpeng`, installed by
-`scripts/install-xpeng-credentials.sh` or by hand).
-
-| Path | What it is |
-|---|---|
-| `data/engine/certs/{ca-chain.crt,client-cert-0.pem,client-key.pem}` | app-tier mTLS identity extracted from an XPENG APK (3.7.0–3.12.0) |
-| `data/engine/secrets/xpeng_tenant.json` | tenant key pool, sealed with this install's device id |
-| `data/engine/secrets/xpeng_tokens.json` | the account's access/refresh token pair |
-
-These come from [xpengtoolkit](https://github.com/xpengtoolkit/xpengtoolkit);
-its README and `docs/UNATTENDED_RENEWAL.md` are the authority. The engine's
-device identity is fixed by the tenant file and never regenerated. Keep
-`XPENG_ALLOW_OFFLINE=false` so a missing credential is a startup failure rather
-than a car that quietly never logs.
 
 ## History from EVConduit
 
@@ -217,17 +193,21 @@ pressures and states, and reports how stale the source is. Two credential sets:
 | **Self-hosting EVConduit** | the EVConduit **Supabase URL + service-role key** | the complete history; operator credential that bypasses RLS — treat as a password, rotate/scope it |
 | **No EVConduit** | leave unconfigured | live logging plus XPENG export-file imports; no historical GPS before live logging began |
 
-* Every imported row is tracked in `xpengmate_import`, so re-runs replace their
-  own rows and never touch what the live logger wrote.
+* Every imported row is tracked in `xpengmate_import` under its start time, so a
+  re-run adds what is new and keeps the rest, also a charge cost that you typed.
+  An imported row changes only when the source gives it another start or end. A record
+  that overlaps a drive, charge or state from the live logger or from an export
+  is not imported, and a row that you deleted does not come back.
+* A sync writes everything in one transaction. When the source or the database
+  fails, the history stays as it was.
 * Positions are only real GPS points from the owner's logger; XPENG sends no
   elevation, so the app adds the elevation of the terrain.
 * Daily sync: `ops/xpengmate-history.cron` (a systemd timer sits beside it) POSTs
-  to the history service; `scripts/sync-history.sh` does the same from a shell.
-  Any export zip in the upload directory that has not been imported yet is
-  imported during that sync too, so its online/asleep spans, tyre pressures and
-  SoC/odometer/range enrichment are applied even when EVConduit already covers
-  the drives and charges.
-* `docker-compose run --rm history` still works as a one-shot run.
+  to the history service, which has no schedule of its own. Any export zip in
+  the upload directory that has not been imported yet is imported during that
+  sync too, so its online/asleep spans, tyre pressures and SoC/odometer/range
+  enrichment are applied even when EVConduit already covers the drives and
+  charges.
 * One history service serves one car, the car of its VIN. It deletes the
   `xpengmate_battery` rows of other cars (see [Energy sources](#energy-sources)).
 * When you remove the history service, its `xpengmate_battery` row stays, and
@@ -325,13 +305,33 @@ server). It reads every uploaded zip and is idempotent:
 docker exec xpengmate_history_1 python backfill_teslamate.py
 ```
 
+## Repairing drive gaps
+
+The live data can start minutes into a drive, so the logger can miss its first
+kilometres or a whole short drive. With `XPENG_HA_URL`, `XPENG_HA_TOKEN`,
+`XPENG_ODOMETER_ENTITY` (e.g. `sensor.xpeng_123456_odometer`) and
+`XPENG_LOCATION_ENTITY` (e.g. `device_tracker.xpeng_123456_location`) in `.env`,
+the history service compares the odometer history of Home Assistant with the
+recorded drives every 10 minutes and adds the missing kilometres. The optional
+`XPENG_RANGE_ENTITY` and `XPENG_BATTERY_ENTITY` (e.g. `sensor.xpeng_123456_range`,
+`sensor.xpeng_123456_battery`) give the repaired ends their range and battery
+level.
+
+When Home Assistant refuses the token, the service logs one error and does not
+send it again until it restarts, because Home Assistant can ban the address.
+
 ## Outside temperature
 
 The provider's own weather value is replaced by a Home Assistant sensor when
-configured (*Outside temperature entity* in settings, or
-`XPENG_OUTSIDE_TEMP_ENTITY`). TeslaMate stores it per position, so drive/charge
+`.env` names one in `XPENG_OUTSIDE_TEMP_ENTITY`, with `XPENG_HA_URL` and
+`XPENG_HA_TOKEN`. TeslaMate stores it per position, so drive/charge
 temperature averages and the *Temperature – Driving Efficiency* panel follow
 that sensor instead. No sensor configured → the provider's value is kept.
+
+After a sync, the history service fills the outside temperature of imported
+positions, drives and charges from the hourly statistics of Home Assistant. It
+reads the sensor of `XPENG_OUTSIDE_TEMP_ENTITY` in `.env`, with `XPENG_HA_URL`
+and `XPENG_HA_TOKEN`; without the three it fills nothing.
 
 ## Energy sources
 
@@ -449,22 +449,21 @@ TeslaMate's dashboards, rebranded and extended:
 
 ## Verification status
 
-Measured on the reference car (XPENG G6 RWD, VIN `…800783`):
+Measured on the reference car (XPENG G6 RWD):
 
 | Check | Result |
 |---|---|
 | Engine provider contract (token, products, vehicle_data, websocket) | offline test suite passes |
 | Live logging through the xpengtoolkit 0.6.16 provider relay | upstream healthy, stream connected, positions written |
 | Parked-car sleep detection | relay reports `asleep` from `polling_status: silent`; TeslaMate logs `Start / :asleep`, state row written; wakes on `Active` or on odometer/battery movement (the passive cloud polls that continue through a drive) |
-| Sign-in through the engine | `Starting logger for 'XPENG 800783'`, `Real online detected` |
+| Sign-in through the engine | `Starting logger for 'XPENG 123456'`, `Real online detected` |
 | History imported (EVConduit, 2026-08-13 → 2026-10-17) | 343 drives, 25,995 positions, 104 charges, 22,957 charge samples, 645 states |
 | Export enrichment (positions with SoC/odometer/range) | ~93% of imported positions |
 | Derived columns backfill | 328 drives with rated ranges, 85 AC / 19 DC sessions |
 | Locations | 2 states (NSW 95 + QLD 4), 12 cities, top destinations populated |
-| Outside temperature | relay answers 19.0 °C from `sensor.xpeng_800783_weather_at_vehicle` |
+| Outside temperature | relay answers 19.0 °C from `sensor.xpeng_123456_weather_at_vehicle` |
 | Firmware | 5.9.5.8909 (single update row) |
 | Live path end to end (`XPENG_SIMULATE` replay) | 292 km drive opened/closed, charge opened, 1,279 positions |
-| Native XPENG cloud source | built and unit-tested; needs a dedicated account's credentials |
 
 ## What is approximate
 
@@ -490,7 +489,7 @@ These follow from what XPENG exposes, not from how the fork is wired:
 ```
 elixir/            TeslaMate (Phoenix app), rebranded + XPENG settings/controller
 grafana/           TeslaMate's dashboards, rebranded, plus the XPENG hero image
-engine/            XPENG engine: provider relay, native cloud client, HA source,
+engine/            XPENG engine: provider relay, HA source,
                    settings API; Tesla-compatible provider on :8201
 history/           EVConduit/export import, derived-column backfill, freshness API
 dataact/           optional export request service (compose profile `dataact`)

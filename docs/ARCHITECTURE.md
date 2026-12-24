@@ -5,13 +5,13 @@ an XPENG instead of a Tesla, plus a history importer that backfills the months t
 car was never logged live.
 
 ```
-              XPENG cloud                        historical feed
-        (mTLS MQTT + REST)                 (EVConduit / export files)
+        xpengtoolkit integration                 historical feed
+           (Home Assistant)                (EVConduit / export files)
                  |                                    |
                  v                                    v
     +---------------------+               +--------------------------+
     |  engine (Python)    |               |  history importer        |
-    |  auth + telemetry   |               |  trips/charges/positions |
+    |  live source        |               |  trips/charges/positions |
     |  Tesla provider API |               |  -> xpengmate Postgres   |
     +----------+----------+               +------------+-------------+
                |  HTTP (TESLA_API_HOST, TOKEN)         | SQL
@@ -29,43 +29,43 @@ car was never logged live.
 
 TeslaMate's car logger is a state machine that turns a stream of vehicle state
 into drives, charging sessions, positions and state changes. The hard XPENG work
-is elsewhere: app-tier mTLS, request signing, the tenant key pool, the login
-chain, the MQTT JSON decode with partial-frame merging, and short-lived MQTT
-credentials. That code already exists, in Python, in the XPENG Home Assistant
-integration - and has been measured against the live car.
+is elsewhere: the login, the MQTT session and its credentials. The XPENG Home
+Assistant integration owns that work, and has been measured against the live car.
 
-Porting it to Elixir would be a rewrite of the riskiest part of the system for no
-functional gain. So the engine keeps it, and speaks TeslaMate's own "third-party
-API provider" protocol to the fork. The fork therefore stays close to upstream:
+The engine reads the integration and speaks TeslaMate's own "third-party API
+provider" protocol to the fork. The fork therefore stays close to upstream:
 its diff is branding, the history importer's schema concession, configuration,
 and the battery energy tables, view and efficiency guard described in
 [Who writes the energy data](#who-writes-the-energy-data).
 
 ## Where live telemetry comes from
 
-The engine has two interchangeable live sources, because XPENG allows **one
-session per account**:
+XPENG allows **one session per account**, and the xpengtoolkit integration in Home
+Assistant holds it, with its login and renewal. The engine has two sources that
+read the integration:
 
-* **`XPENG_SOURCE=xpeng`** - the engine is the XPENG client: app-cert mTLS, the
-  tenant key pool, account tokens, the MQTT subscription, token refresh and
-  short-lived credential minting. This is the self-contained path; it needs the
-  car's own credentials.
-* **`XPENG_SOURCE=ha`** - the engine subscribes to the `state_changed` events of
-  an xpengtoolkit integration over Home Assistant's websocket and rebuilds the
-  same telemetry tree the native path produces. The integration owns the
-  session (and its renewal); the engine only reads. This is the deployment in
-  use while XpengMate does not hold an XPENG account of its own.
+* **`XPENG_SOURCE=provider`** (the default) relays the integration's own provider
+  (xpengtoolkit 0.6.16+). The engine forwards `/api/1/...` and the streaming
+  websocket with the integration's token, so no translation happens.
+* **`XPENG_SOURCE=ha`** is the fallback when the provider option is not enabled.
+  The engine subscribes to the `state_changed` events of the integration over Home
+  Assistant's websocket and rebuilds XPENG's telemetry tree. Home Assistant sends
+  one event per entity, so the engine collects the events for about a second and
+  publishes them as one frame.
 
-There is a third, preferred source when the Home Assistant integration is the
-one holding the session: **`XPENG_SOURCE=provider`** relays the integration's own
-provider (xpengtoolkit 0.6.16+). The engine forwards `/api/1/...` and the
-streaming websocket with the integration's token, so no translation happens and
-the integration keeps ownership of auth and renewal. `XPENG_SOURCE=ha` (entity
-websocket) remains as the fallback when the provider option is not enabled.
+Both feed the same local endpoint, so TeslaMate cannot tell them apart.
 
-All three feed the same local endpoint, so TeslaMate cannot tell them apart. The HA source deliberately takes its data timestamp from the
-integration's `last_data_update`, so a sleeping car is reported asleep rather
-than "freshly heard".
+The `ha` source takes its data time from the integration's `last_data_update`, and
+serves that time in the polled and streamed timestamps. A sleeping car is reported
+asleep rather than "freshly heard". An entity that is `unavailable` or `unknown`
+keeps its last value while the age of the data grows, so a restart of Home Assistant
+ends no drive or charge. When the last frame says driving or charging and is older
+than 10 minutes, the car is `offline`: TeslaMate then ends the drive 15 minutes
+after the last frame, and keeps a charge open until the car is back.
+
+Without a complete source configuration, the engine serves the car as `offline`,
+logs what is missing, and keeps the settings API reachable
+(`XPENG_ALLOW_OFFLINE=true`).
 
 ## The provider contract
 
@@ -85,17 +85,11 @@ converts them again when it writes the database, so sending km would be a silent
 1.609x error in every dashboard. `teslamate_mapping.py` owns those rules and the
 tests pin them.
 
-## Authentication and updates
+## Updates
 
-* **Auth** is the integration's chain: the three app-tier PEM files, the tenant
-  key pool sealed with this install's 32-hex device id, then account tokens.
-  The engine loads an existing token/tenant pair, refreshes the refresh token on
-  a timer, and mints short-lived MQTT credentials on demand.
-* **Token renewal** rewrites the token file atomically (mode 0600), preserving
-  the `json` + `jsonText` wrapper other XPENG tools expect.
 * **Car software updates**: TeslaMate writes an `updates` row when
-  `vehicle_state.car_version` changes. The engine polls XPENG's OTA status and
-  feeds that version in, so the Updates dashboard and the Grafana updates
+  `vehicle_state.car_version` changes. The engine sends the XOS version of the
+  integration there, so the Updates dashboard and the Grafana updates
   dashboard show XPENG XOS transitions.
 * **XpengMate's own update check** points at `niltsiar/xpengmate` (tags `xm-<version>`) instead of
   `teslamate-org/teslamate`, so the footer does not advertise upstream releases.
@@ -154,8 +148,7 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
 
 * the **engine settings API** (port 8202, compose network only, provider token):
   reads status and the (secret-free) configuration, writes the runtime source
-  configuration, installs XPENG credentials as files, probes a provider or HA
-  URL, and restarts the engine to apply a change;
+  configuration, probes a provider or HA URL, and restarts the engine to apply a change;
 * the **history service** (port 8100): stores the EVConduit source
   configuration, runs the importer as a subprocess on request, and answers
   freshness questions from the database (`counts`, newest row per table, lag to
@@ -173,7 +166,7 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
   converges.
 * **Export enrichment**: EVConduit's GPS logger records where the car was but
   not how full it was; XPENG's data export is the mirror image. When
-  `XPENG_EXPORT_ZIP` names a zip (or a directory, newest zip wins), the importer
+  *Export zip directory* on the settings page names a zip (or a directory, newest zip wins), the importer
   joins them by exact second and fills `positions.battery_level`, `odometer`,
   `ideal/est_battery_range_km`, then re-derives each drive's start/end range.
   On the reference car that covered 24,150 of 25,249 positions (95.6%).
@@ -188,7 +181,7 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
   Nominatim, so the energy/capacity/location panels have data. It sets
   `cars.efficiency` from the range and SoC of the positions, only for a car with
   an `xpengmate_battery` row.
-* **Outside temperature**: the engine's relay replaces
+* **Outside temperature**: the engine replaces
   `climate_state.outside_temp` with a configurable Home Assistant sensor, which
   TeslaMate then stores per position.
 * **Sleep detection**: the relay maps the integration's
