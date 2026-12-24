@@ -19,6 +19,7 @@ COPYFILE_DISABLE=1 tar \
   --exclude='./website/node_modules' \
   --exclude='./data' \
   --exclude='.env' \
+  --exclude='.env.[!e]*' \
   -czf - -C "$HERE" . \
   | ssh "$HOST" "mkdir -p '$DIR' && tar -xzf - -C '$DIR'"
 

@@ -31,8 +31,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         exports: nil,
         dataact: nil,
         refresh_timer: nil,
-        test_result: nil,
-        active_section: "source"
+        test_result: nil
       )
       |> assign(source_form: to_form(source_params(%{}), as: :source))
       |> assign(history_form: to_form(history_params(%{}), as: :history))

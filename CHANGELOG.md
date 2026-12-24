@@ -11,23 +11,26 @@ The history sync keeps your data, the Home Assistant source records charges, and
 - `XPENG_OUTSIDE_TEMP_ENTITY` has no default in the history service now. The old default was the sensor of one car. Set your sensor in `.env`, or the service fills no outside temperature
 - With your own compose file, give the history service the new variables `XPENG_ODOMETER_ENTITY` and `XPENG_LOCATION_ENTITY` if you want the repair of drive gaps. `XPENG_RANGE_ENTITY` and `XPENG_BATTERY_ENTITY` are optional
 - `EVCONDUIT_*`, `SUPABASE_*` and `XPENG_EXPORT_ZIP` in `.env` never had an effect in the history service, so `.env.example` no longer lists them. The settings page sets the EVConduit source and the export directory
+- An `XPENG_PROVIDER_TOKEN` with less than 8 characters now always stops the engine. Set a longer one
 - `scripts/deploy.sh` no longer copies your local `.env` to the server. Before, it replaced the `.env` of the server
 
 ### History sync
 
-- fix: each sync with EVConduit deleted its drives, charges and positions and wrote them again. This removed the charge costs that you typed, and the data of the export zips. A sync now adds what is new, and changes a row only when its start or its end changed in the source
+- fix: each sync with EVConduit deleted its drives, charges and positions and wrote them again. This removed the charge costs that you typed, and the data of the export zips. A sync now adds what is new, fills empty values, and changes a row only when its start or its end changed in the source. A cost that you typed stays, also when the source joins two charges
 - fix: a sync that stopped in the middle left an incomplete history. The sync now writes all or nothing
-- fix: a sync no longer adds a drive, a charge or a state that the live logger or an export zip already recorded
-- fix: a drive, a charge or a state that you deleted does not come back with the next sync
+- fix: a sync no longer adds a drive, a charge or a state that the live logger or an export zip already recorded. The first sync deletes such copies of older versions, and moves a cost that you typed to the row that stays
+- fix: an imported drive, charge or state that you deleted does not come back with the next sync
 - fix: the sync no longer writes the model of another car for a new car
-- fix: the outside temperature from Home Assistant is correct when Home Assistant shows Fahrenheit
+- fix: the outside temperature from Home Assistant is correct when Home Assistant shows Fahrenheit. Values that an older version stored stay as they are
+- fix: the export directory of the settings page works with the EVConduit API key too, and a directory without a zip no longer stops the rest of the sync
 - fix: the history service does not send a token again that Home Assistant refused, until the service restarts
-- feat: `docker-compose.yml` passes the settings of the drive gap repair, which had no way to be set
+- feat: `docker-compose.yml` passes the settings of the drive gap repair, which had no way to be set. The repair reads an odometer in kilometres or in miles
 
 ### Home Assistant source
 
 - fix: this source recorded no charges, because the engine did not read the energy of the charge. It needs the sensor `sensor.<prefix>_charge_session_energy`
 - fix: the engine sent the car once for each changed entity, with old and new values mixed. It now collects the changes for one second
+- fix: the source reads miles, Fahrenheit, psi and bar when Home Assistant shows these units
 - fix: a restart of Home Assistant no longer ends a drive or a charge. When the data of a drive or a charge is older than 10 minutes, the car is offline
 - fix: an open trunk shows as the trunk, and the hood as the hood
 - fix: the outside temperature sensor also works with this source, and a reading older than 30 minutes is not used

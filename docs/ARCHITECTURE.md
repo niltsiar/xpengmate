@@ -56,7 +56,7 @@ read the integration:
 Both feed the same local endpoint, so TeslaMate cannot tell them apart.
 
 The `ha` source takes its data time from the integration's `last_data_update`, and
-serves that time in the polled and streamed timestamps. A sleeping car is reported
+serves that time in the polled and streamed timestamps of a drive or a charge. A sleeping car is reported
 asleep rather than "freshly heard". An entity that is `unavailable` or `unknown`
 keeps its last value while the age of the data grows, so a restart of Home Assistant
 ends no drive or charge. When the last frame says driving or charging and is older
@@ -208,7 +208,8 @@ fabricating a latitude and longitude. Everything else keeps upstream's shape.
 
 ## Live vs historical overlap
 
-The importer stops at the earliest live-logged row (or at a configured cutoff) so
-the two writers never describe the same minute. Re-running it is idempotent: each
-imported object is recorded by its natural key in `xpengmate_import`, and the
-TeslaMate rows are re-created only when that key is new.
+The EVConduit sync and the export import never describe the same drive or charge
+twice. A record that shares at least half of the shorter one with a row of the live
+logger or of an export is not imported. States may not overlap at all. Each imported
+row is recorded in `xpengmate_import` under its start time. A re-run fills its empty
+columns, and changes it only when the source moved its start or its end.

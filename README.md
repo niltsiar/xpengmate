@@ -73,14 +73,15 @@ alternatives — is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Quick start
 
 ```bash
-git clone https://github.com/xpengtoolkit/xpengmate
+git clone https://github.com/niltsiar/xpengmate
 cd xpengmate
 cp .env.example .env
 chmod 600 .env
 # fill in ENCRYPTION_KEY (openssl rand -hex 32), DATABASE_PASS,
 # GRAFANA_DATABASE_PASS, GRAFANA_ADMIN_PASSWORD, GRAFANA_RENDERER_TOKEN,
 # XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
-# RELEASE_COOKIE (openssl rand -hex 24)
+# RELEASE_COOKIE (openssl rand -hex 24), XPENG_VIN,
+# XPENG_PROVIDER_UPSTREAM_URL and XPENG_PROVIDER_UPSTREAM_TOKEN
 mkdir -p data/engine
 
 DOCKER_BUILDKIT=1 docker-compose build     # BuildKit is required (COPY --chmod)
@@ -130,8 +131,8 @@ XPENG_HA_ENTITY_PREFIX=xpeng_123456
 With the `ha` source, a drive or a charge whose newest data is older than 10
 minutes is reported as offline, and TeslaMate ends the drive 15 minutes after its
 last data. A shorter gap, such as a restart of Home Assistant, ends neither. When
-Home Assistant refuses the token, the engine does not send it again until it
-restarts.
+Home Assistant refuses the token, each reader of the engine sends it only once
+per start.
 
 The relay forwards TeslaMate's read routes and the streaming websocket to the
 integration's provider, answers the token endpoint locally, and adds three
@@ -171,7 +172,7 @@ pieces of XPENG-specific enrichment:
 `/xpengmate` is the configuration page; changes are applied by restarting the
 engine (a few seconds).
 
-* **Live source** — pick provider/HA, enter the provider URL and token,
+* **Live source** - pick provider/HA, enter the provider URL and token,
   and use "Test source" before saving. A new URL needs its token
   again: a stored token goes only to the address it was stored for.
 * **History from EVConduit** — configure the source, "Sync now", and read data
@@ -196,8 +197,10 @@ pressures and states, and reports how stale the source is. Two credential sets:
 * Every imported row is tracked in `xpengmate_import` under its start time, so a
   re-run adds what is new and keeps the rest, also a charge cost that you typed.
   An imported row changes only when the source gives it another start or end. A record
-  that overlaps a drive, charge or state from the live logger or from an export
-  is not imported, and a row that you deleted does not come back.
+  that repeats a drive, charge or state from the live logger or from an export is
+  not imported. When an older sync imported such a copy, the next sync deletes the
+  copy and moves a cost that you typed to the other row. An imported row that you
+  deleted does not come back.
 * A sync writes everything in one transaction. When the source or the database
   fails, the history stays as it was.
 * Positions are only real GPS points from the owner's logger; XPENG sends no
