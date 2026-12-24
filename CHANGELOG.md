@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.6.2] - unreleased
+## [4.6.2] - 2026-12-24
 
 Security of the tokens and of the database, drives and charges that were lost or joined, and correct numbers in Grafana.
 
