@@ -259,10 +259,10 @@ test('keeps the zip when history answers 409 on upload', async () => {
 test('deletes a zip that history cannot use and does not download it again', async () => {
   const env = setup({
     portal: fakePortal({ lists: [[record(OLD, 'AVAILABLE')], [record(OLD, 'AVAILABLE')], [record(NEW, 'AVAILABLE')]] }),
-    history: fakeHistory({ uploadStatus: 422 }),
+    history: fakeHistory({ uploadStatus: 422, uploadError: 'it is the export of another car (VIN)' }),
   });
   const status = await run(env);
-  assert.equal(status.message, 'upload to history failed: history cannot use the zip; the zip is deleted (HTTP 422)');
+  assert.equal(status.message, 'upload to history failed: history cannot use the zip; the zip is deleted: it is the export of another car (VIN) (HTTP 422)');
   assert.equal(existsSync(join(env.dataDir, `${OLD}.zip`)), false);
   await run(env);
   assert.deepEqual(env.portal.calls.download, [OLD, NEW]);

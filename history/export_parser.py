@@ -707,7 +707,7 @@ def zip_problem(path: str, vin: str) -> str | None:
             if damaged is not None:
                 return f"{damaged} is damaged"
             zip_vin = _zip_vin(archive)
-    except (zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError, UnicodeDecodeError, csv.Error) as exc:
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, UnicodeDecodeError, csv.Error) as exc:
         return f"not a readable zip: {exc}"
     if zip_vin and zip_vin.upper() != vin.strip().upper():
         return "it is the export of another car (VIN)"
@@ -718,7 +718,10 @@ def usable_zips(paths: list[str], vin: str) -> list[str]:
     """The zips that can be imported for the car; the others are named in a warning."""
     usable = []
     for path in paths:
-        problem = zip_problem(path, vin)
+        try:
+            problem = zip_problem(path, vin)
+        except OSError as exc:
+            problem = f"it cannot be read: {exc}"
         if problem is None:
             usable.append(path)
         else:

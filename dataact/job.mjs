@@ -225,7 +225,7 @@ async function runJob({ email, password, portal, history, clock, dataDir, limits
       // The zip itself is unusable; kept, it would block every later export.
       await rm(path);
       failedDownloads.add(no);
-      throw new JobError({ detail: 'history cannot use the zip; the zip is deleted', status: res.status });
+      throw new JobError({ detail: `history cannot use the zip; the zip is deleted: ${res.error}`, status: res.status });
     }
     if (res.status !== 200) throw new JobError({ detail: 'history refused the zip; the zip is kept', status: res.status });
     await rm(path);

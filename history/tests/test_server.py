@@ -397,7 +397,7 @@ class PartialUploadTest(_ServerCase):
         os.makedirs(directory)
         for name in ("done.zip", "half.zip.part"):
             with open(os.path.join(directory, name), "wb") as handle:
-                handle.write(b"PK\x03\x04")
+                handle.write(EXPORT_ZIP)
         with mock.patch.object(server, "DATABASE_URL", "postgresql://test"), mock.patch.object(
             server.psycopg, "connect", side_effect=OSError
         ):
@@ -410,7 +410,7 @@ class PartialUploadTest(_ServerCase):
 
 class PendingExportZipsTest(_ServerCase):
     # copy.zip is current.zip uploaded again under another name.
-    CONTENTS = {name: b"PK\x03\x04" + name.encode() for name in ("old.zip", "current.zip", "new.zip")}
+    CONTENTS = {name: name.encode() + EXPORT_ZIP for name in ("old.zip", "current.zip", "new.zip")}
     CONTENTS["copy.zip"] = CONTENTS["current.zip"]
 
     def seed(self, columns, recorded):
@@ -437,13 +437,15 @@ class PendingExportZipsTest(_ServerCase):
         pending = self.seed(", energy_rules INTEGER", [("old.zip", current - 1), ("current.zip", current)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
 
-    def test_an_unreadable_zip_is_left_out_with_a_warning_and_the_others_stay_pending(self):
+    def test_an_unusable_zip_is_left_out_with_a_warning_and_the_others_stay_pending(self):
         os.makedirs(os.path.join(server.EXPORT_UPLOAD_DIR, "broken.zip"))
-        with self.assertLogs("xpengmate.history.server", "WARNING") as logs:
+        Path(server.EXPORT_UPLOAD_DIR, "cut.zip").write_bytes(EXPORT_ZIP[:40])
+        with self.assertLogs("xpengmate", "WARNING") as logs:
             pending = self.seed(", energy_rules INTEGER", [("current.zip", server.export_enrich.ENERGY_RULES)])
         self.assertEqual(pending, ["new.zip", "old.zip"])
-        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(len(logs.records), 2)
         self.assertIn("broken.zip", logs.output[0])
+        self.assertIn("cut.zip", logs.output[1])
 
     def test_every_recorded_zip_is_pending_when_the_table_has_no_energy_rules_column(self):
         self.assertEqual(
@@ -1025,7 +1027,7 @@ class UploadReimportsOlderExportsTest(_ServerCase):
         )
         os.makedirs(server.EXPORT_UPLOAD_DIR)
         for name in ("old.zip", "current.zip"):
-            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(b"PK\x03\x04")
+            Path(server.EXPORT_UPLOAD_DIR, name).write_bytes(EXPORT_ZIP)
         for patcher in (
             mock.patch.object(server, "DATABASE_URL", "postgresql://test"),
             mock.patch.object(server.psycopg, "connect", lambda *a, **k: _SqliteConnection(db)),

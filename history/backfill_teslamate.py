@@ -3,7 +3,7 @@
 TeslaMate's dashboards derive almost everything from a handful of columns that
 live logging fills as it goes: the positions and ranges at the drive edges (the
 SoC and range sources of drive energy in the ``xpengmate_drive_kwh`` view),
-``charger_phases`` on charge samples (AC/DC split), the ranges on a charging
+``charger_phases`` on imported charge samples (AC/DC split), the ranges on a charging
 process, ``cars.efficiency`` (km -> kWh for the range source), and the
 addresses/geofences at drive and charge boundaries (locations and top
 destinations).

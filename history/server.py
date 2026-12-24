@@ -656,6 +656,7 @@ class HistoryService:
                         export_parser.zip_problem, partial, str(self.settings["vin"])
                     )
                     if problem:
+                        _LOGGER.warning("refused export %s: %s", os.path.basename(target), problem)
                         return web.json_response(
                             {"error": f"{os.path.basename(target)}: {problem}"}, status=422
                         )
@@ -745,8 +746,8 @@ class HistoryService:
         """Export zips in the upload directory that were never imported or not under the current energy rules.
 
         A zip counts as imported when its name or its content is recorded, as the importer
-        skips a zip by its sha256; only a zip with an unrecorded name is hashed. An unreadable
-        zip is left out with a warning: one zip the importer cannot read fails the whole import.
+        skips a zip by its sha256; only a zip with an unrecorded name is hashed. A zip that
+        cannot be read or imported is left out with a warning, so it starts no import of its own.
         """
         if not DATABASE_URL or not os.path.isdir(EXPORT_UPLOAD_DIR):
             return []
@@ -773,7 +774,7 @@ class HistoryService:
                 continue
             if sha not in shas:
                 pending.append(path)
-        return pending
+        return export_parser.usable_zips(pending, str(self.settings.get("vin") or ""))
 
     async def _run_temperature_backfill(
         self, environment: dict[str, str], log: Any
@@ -927,7 +928,7 @@ def _tail(path: str, limit: int) -> str:
 
 
 def build_app(service: HistoryService) -> "web.Application":
-    app = web.Application(client_max_size=512 * 1024 * 1024)
+    app = web.Application(client_max_size=MAX_EXPORT_BYTES)
     app.router.add_get("/healthz", service.handle_healthz)
     app.router.add_get("/status", service.handle_status)
     app.router.add_get("/exports", service.handle_exports_status)
