@@ -182,6 +182,7 @@ class ProviderProxy:
                 "reported_state": self._reported_state,
                 "polling_status": getattr(self._sleep_status, "raw_status", None),
                 "polling_asleep": getattr(self._sleep_status, "is_asleep", None),
+                "polling_status_error": getattr(self._sleep_status, "last_error", None),
                 "data_age_seconds": self._upstream_data_age,
                 "asleep_after_seconds": self._asleep_after,
             }

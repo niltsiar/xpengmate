@@ -51,13 +51,14 @@ BATTERY_STEP_PERCENT = 1.0
 #: How long the last decision holds without a usable answer from Home Assistant.
 #: Longer than a restart of Home Assistant; after it the relay uses the age of
 #: the telemetry instead.
-DEFAULT_MAX_SILENCE_SECONDS = 600.0
+MAX_SILENCE_SECONDS = 600.0
 
 # Escalated: silent for so long that the integration asked the car for an upload.
 ASLEEP_STATES = {"silent", "escalated", "asleep", "sleeping", "sleep"}
 AWAKE_STATES = {"active"}
 # Parked / Reconnecting / unavailable: a passive poll or a transient socket
-# problem says nothing about the car being awake, so keep the last decision.
+# problem says nothing about the car being awake, so keep the last decision,
+# for MAX_SILENCE_SECONDS where Home Assistant gives no answer.
 NEUTRAL_STATES = {"parked", "reconnecting", "unavailable", "unknown", "off"}
 NO_ANSWER_STATES = {"unavailable", "unknown"}
 
@@ -87,7 +88,6 @@ class SleepStatus:
         ttl: float = DEFAULT_TTL_SECONDS,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         awake_hold: float = DEFAULT_AWAKE_HOLD_SECONDS,
-        max_silence: float = DEFAULT_MAX_SILENCE_SECONDS,
         odometer_entity: str = "",
         battery_entity: str = "",
     ) -> None:
@@ -113,7 +113,6 @@ class SleepStatus:
         self._error: str | None = None
         self.raw_status: str | None = None
         self._asleep: bool | None = None
-        self._max_silence = max_silence
         self._answered_at = time.monotonic()
         self._refused = False
 
@@ -124,7 +123,7 @@ class SleepStatus:
     @property
     def is_asleep(self) -> bool | None:
         """The last decision, or None when Home Assistant gave no usable answer for too long."""
-        if time.monotonic() - self._answered_at > self._max_silence:
+        if time.monotonic() - self._answered_at > MAX_SILENCE_SECONDS:
             return None
         return self._asleep
 

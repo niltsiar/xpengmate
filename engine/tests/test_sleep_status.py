@@ -20,7 +20,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from xpeng_engine.sleep_status import SleepStatus, sibling_entity
+from xpeng_engine.sleep_status import MAX_SILENCE_SECONDS, SleepStatus, sibling_entity
 
 HA_URL = "http://homeassistant.test:8123"
 TOKEN = "test-token"
@@ -182,13 +182,13 @@ class SleepStatusTest(unittest.IsolatedAsyncioTestCase):
                 await status.async_get_status()
                 self.assertIs(status.is_asleep, True)
 
-                status._answered_at = time.monotonic() - status._max_silence - 1
+                status._answered_at = time.monotonic() - MAX_SILENCE_SECONDS - 1
                 await status.async_get_status()
                 self.assertIsNone(status.is_asleep)
 
     async def test_a_good_answer_restores_the_decision(self) -> None:
         status, _states = await self._asleep_status()
-        status._answered_at = time.monotonic() - status._max_silence - 1
+        status._answered_at = time.monotonic() - MAX_SILENCE_SECONDS - 1
         self.assertIsNone(status.is_asleep)
         await status.async_get_status()
         self.assertIs(status.is_asleep, True)
