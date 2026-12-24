@@ -1,8 +1,7 @@
-"""Engine configuration, entirely from environment variables.
+"""Engine configuration from environment variables.
 
-The engine is a container: one car, one config, no UI. Everything that differs
-between installs is an environment variable, and everything that has a sane
-default does.
+The engine is a container for one car. Everything that differs between installs
+is an environment variable; ``runtime`` puts the choices of the settings page on top.
 """
 
 from __future__ import annotations

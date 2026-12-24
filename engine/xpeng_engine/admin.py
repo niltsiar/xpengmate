@@ -230,6 +230,8 @@ class AdminServer:
                 missing.append("Home Assistant token")
             if not value("ha_entity_prefix", self.config.ha_entity_prefix):
                 missing.append("entity prefix")
+            if not value("vin", self.config.vin):
+                missing.append("VIN")
             if missing:
                 return (
                     "The Home Assistant entity source needs a " + ", ".join(missing) +

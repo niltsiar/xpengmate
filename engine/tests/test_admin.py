@@ -124,6 +124,15 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(response.status, expected)
         self.assertNotIn("usable_battery_kwh", runtime.read_runtime(self.config.runtime_file))
 
+    async def test_the_ha_source_cannot_be_saved_without_a_vin(self) -> None:
+        self.server.config = dataclasses.replace(self.config, vin="")
+        async with aiohttp.ClientSession() as session:
+            async with session.put(
+                f"{self.base}/config", headers=self.headers, json={"source": "ha"}
+            ) as response:
+                self.assertEqual(response.status, 400)
+                self.assertIn("VIN", (await response.json())["error"])
+
     async def test_a_stored_token_goes_only_to_its_stored_address(self) -> None:
         received: list[str | None] = []
 

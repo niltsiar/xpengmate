@@ -3,8 +3,8 @@
 The XPENG provider reports its own weather value in ``climate_state``, but the
 car's own weather entity (for example
 ``sensor.xpeng_123456_weather_at_vehicle``) is the value the user trusts. This
-reader fetches that entity's state and the relay substitutes it into the
-vehicle_data response, which is what TeslaMate stores on every position and
+reader fetches that entity's state for the vehicle_data response of both live
+sources, which is what TeslaMate stores on every position and
 therefore what the drive/charge temperature averages use.
 """
 

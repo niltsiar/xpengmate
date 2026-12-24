@@ -326,10 +326,11 @@ class TeslaMateProvider:
         car = self._cars.setdefault(snapshot.vin, _CarState.for_vin(snapshot.vin))
         now = snapshot.now_ms or int(time.time() * 1000)
 
-        # The time of the car's own data, so that TeslaMate dates the end of a
-        # lost drive with the last frame. Never backwards: TeslaMate discards a
-        # fetch whose drive_state timestamp does.
-        timestamp = max(snapshot.data_ms or now, car.last_timestamp_ms)
+        # During a drive or a charge the time of the car's own data, so that TeslaMate
+        # dates the end of a lost drive with the last frame. Never backwards: TeslaMate
+        # discards a fetch whose drive_state timestamp does.
+        active = shift_state(snapshot.raw) in ("D", "R", "N") or is_charging(snapshot.raw)
+        timestamp = max((active and snapshot.data_ms) or now, car.last_timestamp_ms)
         car.last_timestamp_ms = timestamp
 
         raw = snapshot.raw or {}

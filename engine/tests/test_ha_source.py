@@ -16,6 +16,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -148,6 +149,20 @@ class BuildRawTest(unittest.TestCase):
         )
         self.assertEqual(source.apply_state("sensor.other_thing", "1"), False)
         self.assertEqual(source.values["battery"], "58")
+
+    def test_the_units_of_home_assistant_become_those_of_xpeng(self) -> None:
+        source = HaSource("http://ha", "token", "xpeng_123456", lambda *a: None)
+        for suffix, state, unit, expected in (
+            ("odometer", "100", "mi", 160.9344),
+            ("odometer", "100", "km", 100),
+            ("speed", "50", "mph", 80.4672),
+            ("cabin_temperature", "68", "\u00b0F", 20),
+            ("tyre_pressure_front_left", "36", "psi", 248.211252),
+            ("tyre_pressure_front_left", "2.4", "bar", 240),
+        ):
+            with self.subTest(suffix=suffix, unit=unit):
+                source.apply_state(f"sensor.xpeng_123456_{suffix}", state, unit)
+                self.assertAlmostEqual(float(source.values[suffix]), expected)
 
 
 class StateTest(unittest.TestCase):
@@ -337,6 +352,16 @@ class EngineOnHomeAssistantTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((car["state"], car["drive_state"]["shift_state"]), ("online", "D"))
         self.assertEqual(car["drive_state"]["timestamp"], milliseconds(values["last_data_update"]))
         self.assertEqual(car["vehicle_state"]["car_version"], "5.9.5.8909")
+
+    async def test_a_parked_car_has_the_time_of_now_and_an_older_frame_does_not_turn_it_back(self) -> None:
+        # The provider source dates a parked car with now, and the app refuses an older time after a change of source.
+        before = int(time.time() * 1000)
+        await self.start(last_data_update=stamp(5))
+        parked = (await self.vehicle())["drive_state"]["timestamp"]
+        self.assertGreaterEqual(parked, before)
+        await self.home.change(shift_state="D", speed="30.0", last_data_update=stamp(1))
+        await asyncio.sleep(0.3)
+        self.assertGreaterEqual((await self.vehicle())["drive_state"]["timestamp"], parked)
 
     async def test_a_drive_or_charge_with_a_lost_signal_becomes_offline(self) -> None:
         old = stamp(11)

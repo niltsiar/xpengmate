@@ -104,6 +104,20 @@ BINARY_SENSORS = {
 
 DOMAINS = {"sensor", "binary_sensor", "device_tracker"}
 
+#: Home Assistant sends each value in the unit that the user chose for the entity:
+#: the factor to the km, km/h and kPa of XPENG.
+UNIT_FACTORS = {"mi": 1.609344, "mph": 1.609344, "psi": 6.894757, "bar": 100.0}
+
+
+def _metric(state: str, unit: str) -> str:
+    try:
+        value = float(state)
+    except ValueError:
+        return state
+    if unit == "\u00b0F":
+        return str((value - 32) / 1.8)
+    return str(value * UNIT_FACTORS[unit]) if unit in UNIT_FACTORS else state
+
 
 def _number(values: dict[str, str], key: str) -> float | None:
     raw = values.get(key)
@@ -275,7 +289,7 @@ class HaSource:
             return "location"
         return None
 
-    def apply_state(self, entity_id: str, state: str) -> bool:
+    def apply_state(self, entity_id: str, state: str, unit: str = "") -> bool:
         """Take one entity state; False when the entity is not part of the telemetry."""
         suffix = self._suffix(entity_id)
         if suffix is None:
@@ -284,7 +298,7 @@ class HaSource:
             # device_tracker carries coordinates in attributes only.
             return False
         if state.strip().lower() not in NO_VALUE_STATES:
-            self.values[suffix] = state
+            self.values[suffix] = _metric(state, unit)
         return True
 
     def apply_attributes(self, entity_id: str, attributes: dict[str, Any]) -> bool:
@@ -325,8 +339,11 @@ class HaSource:
         found = set()
         for state in states or []:
             entity_id = state.get("entity_id", "")
-            applied = self.apply_state(entity_id, str(state.get("state", "")))
-            if self.apply_attributes(entity_id, state.get("attributes") or {}) or applied:
+            attributes = state.get("attributes") or {}
+            applied = self.apply_state(
+                entity_id, str(state.get("state", "")), attributes.get("unit_of_measurement", "")
+            )
+            if self.apply_attributes(entity_id, attributes) or applied:
                 found.add(self._suffix(entity_id))
         _LOGGER.info("HA source: %d relevant entities under %s", len(found), self.prefix)
         if found and not self._energy_checked:
@@ -407,6 +424,9 @@ class HaSource:
                 data = event.get("data") or {}
                 entity_id = data.get("entity_id", "")
                 new_state = data.get("new_state") or {}
-                applied = self.apply_state(entity_id, str(new_state.get("state", "")))
-                if self.apply_attributes(entity_id, new_state.get("attributes") or {}) or applied:
+                attributes = new_state.get("attributes") or {}
+                applied = self.apply_state(
+                    entity_id, str(new_state.get("state", "")), attributes.get("unit_of_measurement", "")
+                )
+                if self.apply_attributes(entity_id, attributes) or applied:
                     self._collect()

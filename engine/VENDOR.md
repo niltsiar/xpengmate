@@ -10,7 +10,7 @@ Vendored from the **0.6.16 release** (the first release that ships the provider)
 | File | Upstream | sha256 of this copy |
 |---|---|---|
 | `teslamate_mapping.py` | `custom_components/xpeng/teslamate_mapping.py` | `9df6aeec…` |
-| `teslamate_provider.py` | `custom_components/xpeng/teslamate_provider.py` | `b44e9850…` |
+| `teslamate_provider.py` | `custom_components/xpeng/teslamate_provider.py` | `51b3ecdf…` |
 
 These things differ from upstream:
 
@@ -25,7 +25,7 @@ These things differ from upstream:
   at the inlet) and never an estimate from the battery percentage.
 * `teslamate_mapping.py` sends the rear trunk as `rt` and the bonnet as `ft`, the two
   fields TeslaMate reads.
-* `teslamate_provider.py` sends the time of the car's data in the timestamps, and
+* `teslamate_provider.py` sends the time of the car's data in the timestamps of a drive or a charge, and
   answers `offline` for a drive or a charge whose last frame is older than 10 minutes.
 * `teslamate_mapping.py` and `teslamate_provider.py` serve no position before the car's
   first GPS fix: `vehicle_data` answers 408 "vehicle unavailable" and the stream sends no

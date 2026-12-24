@@ -81,6 +81,7 @@ config/*.env
 /xpengmate.db
 data/engine/*
 !data/engine/.gitignore
+data/history/
 import/
 
 # Python (engine)
