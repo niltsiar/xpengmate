@@ -206,10 +206,10 @@ defmodule TeslaMate.LogPositionTest do
       assert selected(drive) == [p0.id, p1.id, p3.id]
     end
 
-    test "selects the polls of a stream gap from the third poll after the last stream position" do
+    test "selects the polls of a stream gap from the third poll after the last stream position, and each stream position without elevation" do
       drive = closed_drive_fixture()
 
-      [_s0, _s1, _p0, _p1, p2, p3, _s2, _p4, _s3] =
+      [_s0, _s1, _p0, _p1, p2, p3, s2, _p4, s3] =
         insert_positions(drive, [
           :stream,
           :stream,
@@ -222,7 +222,7 @@ defmodule TeslaMate.LogPositionTest do
           :stream_without_elevation
         ])
 
-      assert selected(drive) == [p2.id, p3.id]
+      assert selected(drive) == [p2.id, p3.id, s2.id, s3.id]
     end
 
     test "does not select a single poll between stream positions" do

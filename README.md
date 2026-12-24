@@ -147,8 +147,8 @@ pieces of XPENG-specific enrichment:
   energy record again;
 * a **parked car is reported as asleep**: the provider keeps saying "online" and
   its own threshold is two hours, so the relay watches the integration's
-  `sensor.<prefix>_polling_status` (`Active` = awake, `Silent` = parked and
-  quiet) and returns the Tesla "vehicle unavailable" response while asleep,
+  `sensor.<prefix>_polling_status` (`Active` = awake, `Silent` or `Escalated` =
+  parked and quiet) and returns the Tesla "vehicle unavailable" response while asleep,
   which is what makes TeslaMate enter its normal sleep/suspend behaviour.
   The relay also reads the integration's odometer and battery: a drive can hold
   XPENG's single telemetry session, which leaves `polling_status`
@@ -157,7 +157,8 @@ pieces of XPENG-specific enrichment:
   logger for the next 45 minutes instead of losing the drive.
   Configure with `XPENG_SLEEP_STATUS_URL`, `XPENG_SLEEP_STATUS_TOKEN` and
   `XPENG_SLEEP_STATUS_ENTITY`; without it the fallback is
-  `XPENG_ASLEEP_AFTER` seconds of telemetry silence (default 900). The status
+  `XPENG_ASLEEP_AFTER` seconds of telemetry silence (default 900), as it is after
+  10 minutes without an answer from Home Assistant. The status
   URL/token must point at the **same Home Assistant as the provider** — if it
   points at another host, that host's "Silent" can put the logger to sleep while
   the real provider still has fresh data (the engine logs a warning when the
@@ -170,7 +171,8 @@ engine (a few seconds).
 
 * **Live source** — pick provider/native/HA, enter the provider URL and token,
   "Test source" before saving, and set the **outside-temperature entity**
-  (e.g. `sensor.xpeng_800783_weather_at_vehicle`).
+  (e.g. `sensor.xpeng_800783_weather_at_vehicle`). A new URL needs its token
+  again: a stored token goes only to the address it was stored for.
 * **XPENG credentials (native engine)** — upload the three app-tier PEMs, the
   tenant key pool and the token pair. Files are written mode `0600` on the
   engine's volume and never shown back.
@@ -216,8 +218,8 @@ pressures and states, and reports how stale the source is. Two credential sets:
 
 * Every imported row is tracked in `xpengmate_import`, so re-runs replace their
   own rows and never touch what the live logger wrote.
-* Positions are only real GPS points from the owner's logger; elevation is not
-  available from XPENG and stays `NULL`.
+* Positions are only real GPS points from the owner's logger; XPENG sends no
+  elevation, so the app adds the elevation of the terrain.
 * Daily sync: `ops/xpengmate-history.cron` (a systemd timer sits beside it) POSTs
   to the history service; `scripts/sync-history.sh` does the same from a shell.
   Any export zip in the upload directory that has not been imported yet is
@@ -473,7 +475,8 @@ These follow from what XPENG exposes, not from how the fork is wired:
   not an ambient sensor reading.
 * **Drive power** is `0` while driving (XPENG does not expose motor power to the
   integration); charging power is real.
-* **Elevation, ascent, descent** are unavailable live and in exports.
+* **Elevation, ascent, descent** come from terrain data at the GPS positions of a
+  live drive. Imported drives have no positions, so they have none.
 * **AC vs DC** is inferred from charger phases/peak power.
 * **Battery capacity** is a computed estimate (± few kWh), not a BMS reading.
 * **Drive energy** from the `soc` and `range` sources is an estimate. Only the

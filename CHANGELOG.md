@@ -1,5 +1,44 @@
 # Changelog
 
+## [4.6.2] - unreleased
+
+Security of the tokens and of the database, drives and charges that were lost or joined, and correct numbers in Grafana.
+
+### Before you upgrade
+
+- Set `GRAFANA_DATABASE_PASS` in `.env` to a new password. Grafana now has its own database user, `xpengmate_grafana`, which can only read. The app creates it at its start. With your own compose file, give the variable to the app, and give Grafana `DATABASE_USER=xpengmate_grafana` and that password as `DATABASE_PASS`
+- Dashboards of your own keep working when they read the schema `public`
+- A migration queues the drives without elevation. It changes no table, so the database needs no change when you go back to 4.6.1. The database user of Grafana stays and works with 4.6.1 too
+
+### Security
+
+- fix: Grafana no longer uses the owner of the database, a superuser. Who could open Grafana, also without a login where that is allowed, could change the data, read the tokens and run programs in the database container
+- fix: the engine gave its token to any caller of its token route. The caller must now have it
+- fix: a test or a save of the settings page with a new address sent the stored token or key to that address. A new address of the live source, of Home Assistant or of EVConduit now needs its token or key in the same request
+
+### Drives and charges
+
+- fix: when Home Assistant stopped answering, the last sleep status held for ever, and the app missed the drives after it. After 10 minutes without an answer the age of the car data decides. A token that Home Assistant refuses is not sent again until the engine restarts
+- fix: the polling status `Escalated` counts as asleep, like `Silent`
+- fix: a loss of data in the middle of a charge no longer joins that charge with the next one. After 5 minutes of silence, a moved car or a lower session energy starts a new charge
+- fix: drives have an elevation, an ascent and a descent again. XPENG sends no elevation in its stream, so the app takes it from the terrain. The app also adds it to your older drives, in the background after the upgrade
+
+### Dashboards
+
+- fix: the cost per kWh and per distance counts only the energy of charges with a cost. Charges without a cost made it too low
+- fix: Timeline shows the drives and charges of the history import, which have no position and no address. The SoC of a parking after a charge is correct, and an import of older drives no longer gives false "Missing" rows
+- fix: Drives shows the slope-adjusted efficiency of a drive without elevation, as for a flat road
+
+### Export zips
+
+- fix: a damaged zip, or the zip of another car, is refused at the upload and skipped in the folder. One damaged zip stopped every later import, and the zip of another car became drives of this car
+- fix: an import no longer changes the phases of live charges, and a charge above 8 kW gets three phases, not one
+- fix: an import finds the position of a charge also when the time zone of the database is not UTC
+
+### Installation
+
+- fix: an empty `SECRET_KEY_BASE`, as in `.env.example`, no longer makes each page answer with an error 500
+
 ## [4.6.1] - 2026-12-24
 
 TeslaMate 4.6.0 with the energy rules of XpengMate. The section [4.6.0] below lists what comes from TeslaMate.
