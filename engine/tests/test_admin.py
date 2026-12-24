@@ -23,8 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
     import aiohttp
+    from aiohttp import web
 except ImportError:  # pragma: no cover
     aiohttp = None
+    web = None
 
 from xpeng_engine import runtime
 from xpeng_engine.admin import AdminServer
@@ -136,6 +138,57 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
                     ) as response:
                         self.assertEqual(response.status, expected)
         self.assertNotIn("usable_battery_kwh", runtime.read_runtime(self.config.runtime_file))
+
+    async def test_a_stored_token_goes_only_to_its_stored_address(self) -> None:
+        received: list[str | None] = []
+
+        async def record(request: web.Request) -> web.Response:
+            received.append(request.headers.get("Authorization"))
+            return web.json_response([])
+
+        stranger = web.Application()
+        stranger.router.add_route("*", "/{tail:.*}", record)
+        runner = web.AppRunner(stranger)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        self.addAsyncCleanup(runner.cleanup)
+        url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        self.server.config = dataclasses.replace(
+            self.config, upstream_url="http://provider", upstream_token="stored-provider-token"
+        )
+
+        async with aiohttp.ClientSession() as session:
+            for source, url_key, token_key in (
+                ("ha", "ha_url", "ha_token"),
+                ("provider", "provider_url", "provider_token"),
+            ):
+                body = {"source": source, url_key: url}
+                for method, path in (("POST", "/test"), ("PUT", "/config")):
+                    with self.subTest(source=source, path=path):
+                        async with session.request(
+                            method, f"{self.base}{path}", headers=self.headers, json=body
+                        ) as response:
+                            self.assertEqual(response.status, 400)
+                            self.assertIn("token", (await response.json())["error"])
+                self.assertEqual(received, [])
+                self.assertEqual(runtime.read_runtime(self.config.runtime_file), {})
+
+                async with session.post(
+                    f"{self.base}/test", headers=self.headers, json={**body, token_key: "typed"}
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                self.assertEqual({value for value in received if value}, {"Bearer typed"})
+                received.clear()
+
+    async def test_the_stored_address_keeps_its_stored_token(self) -> None:
+        async with aiohttp.ClientSession() as session:
+            async with session.put(
+                f"{self.base}/config",
+                headers=self.headers,
+                json={"source": "ha", "ha_url": "http://ha/"},
+            ) as response:
+                self.assertEqual(response.status, 200)
 
     async def test_credentials_are_written_with_mode_600(self) -> None:
         async with aiohttp.ClientSession() as session:
