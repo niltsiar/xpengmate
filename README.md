@@ -79,7 +79,8 @@ cd xpengmate
 cp .env.example .env
 chmod 600 .env
 # fill in ENCRYPTION_KEY (openssl rand -hex 32), DATABASE_PASS,
-# GRAFANA_DATABASE_PASS, GRAFANA_ADMIN_PASSWORD, GRAFANA_RENDERER_TOKEN, XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
+# GRAFANA_DATABASE_PASS, GRAFANA_ADMIN_PASSWORD, GRAFANA_RENDERER_TOKEN,
+# XPENG_PROVIDER_TOKEN (openssl rand -hex 24),
 # RELEASE_COOKIE (openssl rand -hex 24)
 mkdir -p data/engine/{certs,secrets,state}
 
@@ -305,6 +306,8 @@ Without `XPENGMATE_DATAACT_URL` the section is hidden.
   the card says "history is still busy; the zip is kept". The next request
   uploads that zip first, before any login and even during the 15-minute
   cooldown. The form still asks for the password, but no login happens.
+  A zip that history cannot use, because it is damaged or of another car, is
+  deleted, and the card gives the reason.
 
 ## Filling TeslaMate's derived columns
 
@@ -476,7 +479,7 @@ These follow from what XPENG exposes, not from how the fork is wired:
 * **Drive power** is `0` while driving (XPENG does not expose motor power to the
   integration); charging power is real.
 * **Elevation, ascent, descent** come from terrain data at the GPS positions of a
-  live drive. Imported drives have no positions, so they have none.
+  drive. Drives from the export zips have no positions, so they have none.
 * **AC vs DC** is inferred from charger phases/peak power.
 * **Battery capacity** is a computed estimate (± few kWh), not a BMS reading.
 * **Drive energy** from the `soc` and `range` sources is an estimate. Only the
