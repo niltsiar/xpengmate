@@ -29,6 +29,7 @@ import io
 import logging
 import math
 import zipfile
+import zlib
 from array import array
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -59,6 +60,8 @@ CHARGE_POWER_FLOOR_KW = 0.1
 MAX_CHARGE_GAP_SECONDS = 120
 MIN_CHARGE_SECONDS = 60
 DC_POWER_THRESHOLD_KW = 20.0
+# One phase gives at most 32 A x 230 V = 7.4 kW; the export holds no phase count.
+SINGLE_PHASE_MAX_KW = 8.0
 ONLINE_GAP_SECONDS = 300
 TMPS_MIN_KPA, TMPS_MAX_KPA = 100.0, 500.0
 
@@ -280,6 +283,13 @@ class Drive:
         return f"export-drive:{self.start}"
 
 
+def ac_phases(power_kw: float) -> int | None:
+    """The phase count that the peak power of an imported charge allows; None for DC."""
+    if power_kw >= DC_POWER_THRESHOLD_KW:
+        return None
+    return 1 if power_kw <= SINGLE_PHASE_MAX_KW else 3
+
+
 @dataclass
 class Charge:
     start: int
@@ -303,6 +313,10 @@ class Charge:
     @property
     def mean_power_kw(self) -> float:
         return round(self.power_sum / self.power_samples, 2) if self.power_samples else 0.0
+
+    @property
+    def ac_phases(self) -> int | None:
+        return ac_phases(self.peak_power_kw)
 
     @property
     def is_dc_fast(self) -> bool:
@@ -673,6 +687,43 @@ def _merge_spans(spans: list[tuple[int, int]], gap: int) -> list[tuple[int, int]
         else:
             out.append((start, end))
     return out
+
+
+def _zip_vin(archive: zipfile.ZipFile) -> str:
+    for suffix in ("driving_operation_di", "driving_power_energy_di", "driving_status_di"):
+        for name in _members(archive, suffix):
+            with archive.open(name) as raw:
+                for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")):
+                    if row.get("vin"):
+                        return str(row["vin"]).strip()
+    return ""
+
+
+def zip_problem(path: str, vin: str) -> str | None:
+    """Why an export zip cannot be imported for the car with this VIN; None when it can."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            damaged = archive.testzip()
+            if damaged is not None:
+                return f"{damaged} is damaged"
+            zip_vin = _zip_vin(archive)
+    except (zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError, UnicodeDecodeError, csv.Error) as exc:
+        return f"not a readable zip: {exc}"
+    if zip_vin and zip_vin.upper() != vin.strip().upper():
+        return "it is the export of another car (VIN)"
+    return None
+
+
+def usable_zips(paths: list[str], vin: str) -> list[str]:
+    """The zips that can be imported for the car; the others are named in a warning."""
+    usable = []
+    for path in paths:
+        problem = zip_problem(path, vin)
+        if problem is None:
+            usable.append(path)
+        else:
+            _LOGGER.warning("export zip %s is not imported: %s", Path(path).name, problem)
+    return usable
 
 
 def parse_files(paths: list[str]) -> MergedExport:

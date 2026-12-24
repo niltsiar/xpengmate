@@ -221,6 +221,12 @@ async function runJob({ email, password, portal, history, clock, dataDir, limits
       await clock.sleep(limits.pollMs, signal);
     }
     const res = await history.upload(path, `${no}.zip`, signal);
+    if (res.status === 422) {
+      // The zip itself is unusable; kept, it would block every later export.
+      await rm(path);
+      failedDownloads.add(no);
+      throw new JobError({ detail: 'history cannot use the zip; the zip is deleted', status: res.status });
+    }
     if (res.status !== 200) throw new JobError({ detail: 'history refused the zip; the zip is kept', status: res.status });
     await rm(path);
     return no;

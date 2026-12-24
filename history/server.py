@@ -35,6 +35,7 @@ import psycopg
 import battery
 import export_enrich
 import export_import
+import export_parser
 import repair_drive_gaps
 import split_charge_energy
 from close_orphan_charges import close_orphans
@@ -60,6 +61,8 @@ UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
 CAPACITY_INTERVAL = 600
+
+MAX_EXPORT_BYTES = 512 * 1024 * 1024
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -640,9 +643,22 @@ class HistoryService:
                             if not chunk:
                                 break
                             size += len(chunk)
+                            if size > MAX_EXPORT_BYTES:
+                                return web.json_response(
+                                    {"error": f"{filename} is larger than {MAX_EXPORT_BYTES // 1024**2} MB"},
+                                    status=413,
+                                )
                             handle.write(chunk)
                     _LOGGER.info("received export %s (%d bytes)", filename, size)
                 # A cut-off upload raises before this point, so no .zip appears for it.
+                for partial, target in staged:
+                    problem = await asyncio.to_thread(
+                        export_parser.zip_problem, partial, str(self.settings["vin"])
+                    )
+                    if problem:
+                        return web.json_response(
+                            {"error": f"{os.path.basename(target)}: {problem}"}, status=422
+                        )
                 for partial, target in staged:
                     os.replace(partial, target)
             except Exception as exc:  # noqa: BLE001

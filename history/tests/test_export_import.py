@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from unittest import mock
 import export_enrich
 import export_import
 import reconcile_drive_edges
-from export_parser import Drive, ExportData, MergedExport
+from export_parser import Drive, ExportData, MergedExport, ac_phases
 
 
 def epoch(hour, minute=0, second=0):
@@ -105,6 +106,34 @@ class ImportDrivesTest(unittest.TestCase):
         self.assertEqual((self.importer.added_drives, self.importer.skipped_drives), (1, 1))
 
 
+class NearestPositionTest(unittest.TestCase):
+    def setUp(self):
+        with mock.patch.object(export_import, "Store", _Store):
+            self.importer = export_import.Importer("", "")
+        self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
+        self.importer.conn = _Connection(self.db)
+        self.db.execute("CREATE TABLE positions (id INTEGER PRIMARY KEY, car_id INTEGER, date TIMESTAMP)")
+
+    def nearest(self, *times):
+        self.db.execute("DELETE FROM positions")
+        for number, (hour, minute) in enumerate(times, 1):
+            self.db.execute("INSERT INTO positions VALUES (?, 1, ?)", (number, datetime(2026, 3, 5, hour, minute)))
+        return self.importer._nearest_position(epoch(9))
+
+    def test_the_closest_position_within_six_hours_of_naive_utc_counts(self):
+        self.assertEqual(self.nearest((8, 58), (9, 5), (15, 30)), 1)
+        self.assertEqual(self.nearest((8, 50), (9, 5)), 2)
+        self.assertEqual(self.nearest((14, 59)), 1)
+        self.assertIsNone(self.nearest((2, 59), (15, 1)))
+
+
+class ImportedPhasesTest(unittest.TestCase):
+    def test_the_phase_count_follows_what_one_phase_can_carry(self):
+        for power, phases in ((3.6, 1), (7.4, 1), (10.5, 3), (19.9, 3), (20.0, None), (150.0, None)):
+            with self.subTest(power=power):
+                self.assertEqual(ac_phases(power), phases)
+
+
 class KmCoveredTest(unittest.TestCase):
     TRIP = Drive(epoch(9), epoch(9, 10), 10.0, 5000.0, 5010.0)
 
@@ -122,8 +151,7 @@ class ImportExportsTest(unittest.TestCase):
         self.paths = []
         for name in ("a.zip", "b.zip"):
             path = os.path.join(directory.name, name)
-            with open(path, "wb") as handle:
-                handle.write(name.encode())
+            self.write_zip(path, name)
             self.paths.append(path)
         self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
         self.db.create_function("now", 0, lambda: "now")
@@ -184,6 +212,12 @@ class ImportExportsTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    @staticmethod
+    def write_zip(path, comment, vin=""):
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("driving_operation_di.csv", f"timer,vin\n{epoch(9)},{vin}\n")
+            archive.comment = comment.encode()
+
     def drive_of(self, path):
         hour = 9 if path.endswith("a.zip") else 10
         return Drive(epoch(hour), epoch(hour, 10), 4.0, 5000.0, 5004.0)
@@ -218,6 +252,33 @@ class ImportExportsTest(unittest.TestCase):
         self.assertEqual(summary["enrich_failed"], ["b.zip"])
         self.assertEqual(self.recorded(), ["a.zip"])
         self.assertIn("rollback", self.events)
+
+    def test_a_damaged_zip_and_one_of_another_car_do_not_stop_the_others(self):
+        with open(self.paths[0], "wb") as handle:
+            handle.write(b"PK\x03\x04")
+        other = self.paths[0].replace("a.zip", "other.zip")
+        self.write_zip(other, "other", vin="TESTVIN0000000002")
+        self.paths.append(other)
+        with self.assertLogs("xpengmate.export_parser", "WARNING") as logs:
+            summary = export_import.import_exports("", "TESTVIN0000000001", self.paths)
+        self.assertEqual(self.recorded(), ["b.zip"])
+        self.assertEqual((summary["ok"], summary["refused"], summary["files_imported"]), (True, 2, 1))
+        self.assertIn("a.zip", logs.output[0])
+        self.assertIn("another car", logs.output[1])
+
+    def test_an_import_without_a_usable_zip_is_not_ok(self):
+        with open(self.paths[0], "wb") as handle:
+            handle.write(b"PK\x03\x04")
+        self.paths = self.paths[:1]
+        self.assertFalse(self.run_import()["ok"])
+
+    def test_the_same_zip_under_two_names_is_imported_once(self):
+        copy = self.paths[0].replace("a.zip", "a (1).zip")
+        shutil.copy(self.paths[0], copy)
+        self.paths.append(copy)
+        summary = self.run_import()
+        self.assertEqual((summary["ok"], summary["files_imported"], summary["duplicates"]), (True, 2, 1))
+        self.assertEqual(self.recorded(), ["a.zip", "b.zip"])
 
     def test_a_dry_run_rolls_the_reconcile_back_and_imports_and_records_nothing(self):
         summary = self.run_import(dry_run=True)
