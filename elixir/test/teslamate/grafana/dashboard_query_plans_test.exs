@@ -370,6 +370,61 @@ defmodule TeslaMate.Grafana.DashboardQueryPlansTest do
     assert run_aux(car)["UsableNew"] == 85.0
   end
 
+  test "the cost per kWh of Statistics counts only the energy of the charges with a cost" do
+    car = car_fixture()
+    charge_fixture(car, {20, 50}, 30.0, 33.0)
+    charge_fixture(car, {20, 80}, 60.0)
+    Repo.query!("UPDATE charging_processes SET cost = NULL WHERE charge_energy_added = 60")
+
+    assert [[_, _, _, _, used, added, used_with_cost, added_with_cost, _, cost, 2]] =
+             run_panel_target(car, "statistics.json", 2, ref_id: "B")
+
+    assert Enum.map([used, added, used_with_cost, added_with_cost, cost], &Decimal.to_float/1) ==
+             [93.0, 90.0, 33.0, 30.0, 30.0]
+
+    [panel] =
+      for %{"id" => 2} = panel <- panels(dashboard("statistics.json")["panels"]), do: panel
+
+    divisors =
+      for %{"id" => "calculateField", "options" => %{"alias" => alias, "binary" => binary}} <-
+            panel["transformations"],
+          binary["left"]["matcher"]["options"] == "cost_charges",
+          into: %{},
+          do: {alias, binary["right"]["matcher"]["options"]}
+
+    assert divisors == %{
+             "avg_cost_kwh" => "sum_energy_used_with_cost_kwh",
+             "avg_cost_added_kwh" => "sum_energy_added_with_cost_kwh"
+           }
+  end
+
+  test "a drive of the history import, without positions and addresses, shows in Timeline and Drives" do
+    car = car_fixture()
+    drive_id = drive_fixture(car, 44, {9.3, 0.5})
+
+    Repo.query!(
+      "UPDATE drives SET end_date = '2026-01-15 11:00:00', duration_min = 60 WHERE id = $1",
+      [drive_id]
+    )
+
+    [driving] =
+      for %{"name" => "action_filter", "query" => actions} <-
+            template_variables(dashboard("timeline.json")),
+          action <- String.split(actions, ","),
+          action =~ "Driving",
+          do: action
+
+    assert [_drive] =
+             run_panel_target(car, "timeline.json", 2, variables: %{"action_filter" => driving})
+
+    assert [row] =
+             run_panel_target(car, "drives.json", 2,
+               variables: %{"geofence" => "-1", "efficiency" => "slope-adjusted"}
+             )
+
+    assert_in_delta Enum.at(row, 19), 44 * 0.15 / 8.8, 1.0e-9
+  end
+
   defp car_fixture(efficiency \\ 0.15) do
     {:ok, car} =
       Log.create_car(%{efficiency: efficiency, eid: 1, vid: 1, model: "G6", vin: "vin1"})
