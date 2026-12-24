@@ -1,6 +1,14 @@
 import Config
 
 defmodule Util do
+  # The example .env passes an unset secret on as an empty value.
+  def secret(name, length) do
+    case System.get_env(name) do
+      blank when blank in [nil, ""] -> random_string(length)
+      secret -> secret
+    end
+  end
+
   def random_string(length) do
     :crypto.strong_rand_bytes(length) |> Base.encode64() |> binary_part(0, length)
   end
@@ -182,8 +190,8 @@ config :teslamate, TeslaMateWeb.Endpoint,
     path: System.get_env("URL_PATH", "/"),
     port: 80
   ],
-  secret_key_base: System.get_env("SECRET_KEY_BASE", Util.random_string(64)),
-  live_view: [signing_salt: System.get_env("SIGNING_SALT", Util.random_string(8))],
+  secret_key_base: Util.secret("SECRET_KEY_BASE", 64),
+  live_view: [signing_salt: Util.secret("SIGNING_SALT", 8)],
   check_origin: System.get_env("CHECK_ORIGIN", "false") |> Util.parse_check_origin!()
 
 if System.get_env("DISABLE_MQTT") != "true" or config_env() == :test do
