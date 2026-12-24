@@ -34,6 +34,7 @@ The history sync keeps your data, the Home Assistant source records charges, and
 - fix: a restart of Home Assistant no longer ends a drive or a charge. When the data of a drive or a charge is older than 10 minutes, the car is offline
 - fix: an open trunk shows as the trunk, and the hood as the hood
 - fix: the outside temperature sensor also works with this source, and a reading older than 30 minutes is not used
+- fix: the app asked the engine again without a pause while an answer was older than the last one, for example after a change of the source. It now waits a second
 - fix: the engine waits longer after each failed connection, up to a minute, and does not send a refused token again until it restarts
 
 ### Scripts
