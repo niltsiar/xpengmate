@@ -14,7 +14,7 @@ defmodule TeslaMate.Release do
       CREATE ROLE xpengmate_grafana;
     END IF;
     EXECUTE format(
-      'ALTER ROLE xpengmate_grafana LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %L',
+      'ALTER ROLE xpengmate_grafana LOGIN PASSWORD %L',
       current_setting('xpengmate.grafana_password')
     );
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -40,14 +40,7 @@ defmodule TeslaMate.Release do
       {:ok, _, _} =
         Ecto.Migrator.with_repo(repo, fn repo ->
           :ok = wait_for_database(repo)
-          versions = run_migrations(repo)
-
-          with password when password not in [nil, ""] <- System.get_env("GRAFANA_DATABASE_PASS"),
-               {:error, error} <- grant_grafana_access(repo, password) do
-            Logger.error("Grafana got no access to the database: #{Exception.message(error)}")
-          end
-
-          versions
+          run_migrations(repo)
         end)
     end
   end
@@ -104,7 +97,21 @@ defmodule TeslaMate.Release do
   end
 
   defp run_migrations(repo) do
-    Ecto.Migrator.run(repo, :up, all: true)
+    versions = Ecto.Migrator.run(repo, :up, all: true)
+
+    case System.get_env("GRAFANA_DATABASE_PASS") do
+      password when password in [nil, ""] ->
+        Logger.warning(
+          "GRAFANA_DATABASE_PASS is not set: the read-only database user of Grafana is not updated"
+        )
+
+      password ->
+        with {:error, error} <- grant_grafana_access(repo, password) do
+          Logger.error("Grafana got no access to the database: #{Exception.message(error)}")
+        end
+    end
+
+    versions
   end
 
   # The migrator starts the pool with nothing but a pool size, so the pool's

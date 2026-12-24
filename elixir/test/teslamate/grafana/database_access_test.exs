@@ -33,13 +33,20 @@ defmodule TeslaMate.Grafana.DatabaseAccessTest do
     end
   end
 
-  test "a restart with another password keeps the role" do
+  test "a restart with another password changes the password of the role" do
+    assert [true, false, before] = role()
     assert {:ok, :ok} = Release.grant_grafana_access(Repo, "another")
+    assert [true, false, changed] = role()
+    assert is_binary(before) and is_binary(changed) and before != changed
+  end
 
-    assert %{rows: [[true, false]]} =
-             Repo.query!(
-               "SELECT rolcanlogin, rolsuper FROM pg_roles WHERE rolname = 'xpengmate_grafana'"
-             )
+  defp role do
+    %{rows: [row]} =
+      Repo.query!(
+        "SELECT rolcanlogin, rolsuper, rolpassword FROM pg_authid WHERE rolname = 'xpengmate_grafana'"
+      )
+
+    row
   end
 
   defp as_grafana, do: Repo.query!("SET LOCAL ROLE xpengmate_grafana")
