@@ -18,17 +18,20 @@ COPYFILE_DISABLE=1 tar \
   --exclude='./.git' \
   --exclude='./website/node_modules' \
   --exclude='./data' \
-  -czf - -C "$HERE" . 2>/dev/null \
-  | ssh "$HOST" "mkdir -p '$DIR' && tar -xzf - -C '$DIR' 2>/dev/null"
+  --exclude='.env' \
+  -czf - -C "$HERE" . \
+  | ssh "$HOST" "mkdir -p '$DIR' && tar -xzf - -C '$DIR'"
 
 [[ "${1:-}" == "--sync" ]] && exit 0
 
 echo "== removing macOS metadata files (they break Grafana provisioning)"
 ssh "$HOST" "cd '$DIR' && find . -name '._*' -delete && find . -name '.DS_Store' -delete"
 
+COMPOSE="$(ssh "$HOST" 'docker compose version >/dev/null 2>&1 && echo docker compose || echo docker-compose')"
+
 echo "== building images"
-ssh "$HOST" "cd '$DIR' && TESLAMATE_REVISION=$REVISION DOCKER_BUILDKIT=1 docker-compose build"
+ssh "$HOST" "cd '$DIR' && TESLAMATE_REVISION=$REVISION DOCKER_BUILDKIT=1 $COMPOSE build"
 
 echo "== starting the stack"
-ssh "$HOST" "cd '$DIR' && docker-compose up -d"
-ssh "$HOST" "cd '$DIR' && docker-compose ps"
+ssh "$HOST" "cd '$DIR' && $COMPOSE up -d"
+ssh "$HOST" "cd '$DIR' && $COMPOSE ps"
