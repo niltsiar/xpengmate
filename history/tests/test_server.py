@@ -172,6 +172,31 @@ class UploadStoredValueWinsTest(_ServerCase):
         self.assertEqual(environment["XPENG_VIN"], "TESTVIN0000000002")
 
 
+class NewAddressTest(_ServerCase):
+    stored_config = {
+        "mode": "api",
+        "api_url": "https://example.test",
+        "api_key": "stored-key",
+        "supabase_url": "https://example.supabase.test",
+        "service_key": "stored-key",
+    }
+
+    async def test_a_new_address_needs_its_key_in_the_same_request(self):
+        for url_key, secret_key in (("api_url", "api_key"), ("supabase_url", "service_key")):
+            stranger = {url_key: "https://stranger.test"}
+            with self.subTest(url_key):
+                for body in (stranger, {**stranger, secret_key: " "}):
+                    response = await self.client.put("/config", json=body)
+                    self.assertEqual(response.status, 400)
+                    self.assertIn("key", (await response.json())["error"])
+                    self.assertEqual(self.service._config, self.stored_config)
+                same = {url_key: self.stored_config[url_key] + "/"}
+                self.assertEqual((await self.client.put("/config", json=same)).status, 200)
+                response = await self.client.put("/config", json={**stranger, secret_key: "new"})
+                self.assertEqual(response.status, 200)
+                self.service._config = dict(self.stored_config)
+
+
 class ClearCapacityTest(_ServerCase):
     stored_config = {"usable_battery_kwh": "80", "api_key": "secret"}
 

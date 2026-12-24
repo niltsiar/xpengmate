@@ -490,6 +490,19 @@ class HistoryService:
             return web.json_response(
                 {"error": "usable_battery_kwh must be a positive number of kWh, or blank"}, status=400
             )
+        for url_key, secret_key in (("api_url", "api_key"), ("supabase_url", "service_key")):
+            # The stored key belongs to the stored address.
+            url = str(update.get(url_key) or "").strip().rstrip("/")
+            stored_url = str(self._config.get(url_key) or "").strip().rstrip("/")
+            if (
+                url
+                and url != stored_url
+                and self._config.get(secret_key)
+                and not str(update.get(secret_key) or "").strip()
+            ):
+                return web.json_response(
+                    {"error": f"{url_key} is new: enter {secret_key} for it too"}, status=400
+                )
         capacity_keys = ("usable_battery_kwh", "vin")
         before = [self.settings.get(key) for key in capacity_keys]
         for key, value in update.items():
