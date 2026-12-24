@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.6.1] - unreleased
+## [4.6.1] - 2026-12-24
 
 TeslaMate 4.6.0 with the energy rules of XpengMate. The section [4.6.0] below lists what comes from TeslaMate.
 
