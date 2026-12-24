@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.6.3] - unreleased
+## [4.6.3] - 2026-12-24
 
 The history sync keeps your data, the Home Assistant source records charges, and the direct XPENG source is gone.
 
@@ -42,7 +42,7 @@ The history sync keeps your data, the Home Assistant source records charges, and
 - `scripts/sync-history.sh` and `scripts/install-xpeng-credentials.sh` are gone. For a daily sync use the timer or the cron file in `ops/`
 - fix: `scripts/deploy.sh` shows the errors of the copy, and works with `docker compose` and `docker-compose`
 
-## [4.6.2] - unreleased
+## [4.6.2] - 2026-12-24
 
 Security of the tokens and of the database, drives and charges that were lost or joined, and correct numbers in Grafana.
 
