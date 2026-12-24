@@ -1,8 +1,7 @@
-"""A standalone XPENG telemetry engine that speaks TeslaMate's provider API.
+"""An XPENG telemetry engine that speaks TeslaMate's provider API.
 
-The modules in this package are vendored from the xpengtoolkit Home Assistant
-integration (see VENDOR.md); the package's own code is ``config``, ``state``,
-``api_session`` and ``service``.
+``teslamate_mapping`` and ``teslamate_provider`` are vendored from the
+xpengtoolkit Home Assistant integration (see VENDOR.md).
 """
 
 from __future__ import annotations

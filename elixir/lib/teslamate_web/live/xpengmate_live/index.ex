@@ -1,8 +1,7 @@
 defmodule TeslaMateWeb.XpengMateLive.Index do
   @moduledoc """
   Settings for the XpengMate half of the stack: which live source the engine
-  uses, the XPENG credentials when it authenticates itself, and the EVConduit
-  history feed with how old the imported data is.
+  uses, and the EVConduit history feed with how old the imported data is.
 
   Everything here talks to the local services over the compose network; no
   secret is ever rendered back - the engine reports only whether one is set.
@@ -15,8 +14,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
   use Gettext, backend: TeslaMateWeb.Gettext
 
   on_mount {TeslaMateWeb.InitAssigns, :locale}
-
-  @upload_keys [:ca_chain, :client_cert, :client_key, :tenant, :tokens]
 
   @impl true
   def mount(_params, session, socket) do
@@ -38,13 +35,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
         active_section: "source"
       )
       |> assign(source_form: to_form(source_params(%{}), as: :source))
-      |> assign(credentials_form: to_form(%{"vin" => ""}, as: :credentials))
       |> assign(history_form: to_form(history_params(%{}), as: :history))
-      |> allow_upload(:ca_chain, accept: :any, max_entries: 1, max_file_size: 2_000_000)
-      |> allow_upload(:client_cert, accept: :any, max_entries: 1, max_file_size: 2_000_000)
-      |> allow_upload(:client_key, accept: :any, max_entries: 1, max_file_size: 2_000_000)
-      |> allow_upload(:tenant, accept: :any, max_entries: 1, max_file_size: 2_000_000)
-      |> allow_upload(:tokens, accept: :any, max_entries: 1, max_file_size: 2_000_000)
 
     # Fetched for the static render too: the services are on the compose
     # network, and a settings page that paints its status in the first frame is
@@ -175,60 +166,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
     end
   end
 
-  # -- credentials -------------------------------------------
-
-  def handle_event("validate_uploads", _params, socket) do
-    # LiveView tracks the selected files itself; this handler only exists so the
-    # upload form has a change event.
-    {:noreply, socket}
-  end
-
-  def handle_event("save_credentials", %{"credentials" => params}, socket) do
-    uploads = Map.new(@upload_keys, fn key -> {key, read_upload(socket, key)} end)
-    missing = for {key, value} <- uploads, value in [nil, ""], do: key
-
-    if missing == [] do
-      payload = %{
-        "ca_chain" => uploads[:ca_chain],
-        "client_cert" => uploads[:client_cert],
-        "client_key" => uploads[:client_key],
-        "tenant" => uploads[:tenant],
-        "tokens" => uploads[:tokens],
-        "vin" => params["vin"]
-      }
-
-      case Client.install_credentials(payload) do
-        {:ok, _} ->
-          Process.send_after(self(), :reload, 2_500)
-          Process.send_after(self(), :reload, 7_000)
-
-          {:noreply,
-           socket
-           |> assign(pending_save: true)
-           |> put_flash(
-             :info,
-             gettext("Credentials installed. The engine is restarting with them.")
-           )}
-
-        {:error, reason} ->
-          {:noreply, put_flash(socket, :error, reason)}
-      end
-    else
-      {:noreply,
-       put_flash(
-         socket,
-         :error,
-         gettext("Every file is required: %{keys}", keys: Enum.join(missing, ", "))
-       )}
-    end
-  end
-
-  def handle_event("cancel_upload", params, socket) do
-    atom = safe_upload_key(params["key"] || "")
-    ref = params["ref"] || :all
-    {:noreply, cancel_upload(socket, atom, ref)}
-  end
-
   # -- history -----------------------------------------------
 
   def handle_event("validate_history", %{"history" => params}, socket) do
@@ -323,7 +260,7 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
       case socket.assigns.engine do
         %{"config" => config} when is_map(config) ->
           %{
-            "source" => config["source"] || "provider",
+            "source" => if(config["source"] == "ha", do: "ha", else: "provider"),
             "vin" => config["vin"] || "",
             "provider_url" => config["provider_url"] || "",
             "provider_token" => "",
@@ -402,19 +339,6 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
     )
   end
 
-  defp read_upload(socket, key) do
-    case consume_uploaded_entries(socket, key, fn %{path: path}, _entry ->
-           {:ok, File.read!(path)}
-         end) do
-      [content | _] -> content
-      _ -> nil
-    end
-  end
-
-  defp safe_upload_key(key) do
-    Enum.find(@upload_keys, :ca_chain, &(Atom.to_string(&1) == key))
-  end
-
   defp epoch_text(nil), do: "—"
 
   defp epoch_text(seconds) when is_integer(seconds) do
@@ -448,6 +372,5 @@ defmodule TeslaMateWeb.XpengMateLive.Index do
 
   defp source_label("provider"), do: gettext("Home Assistant provider (xpengtoolkit 0.6.16+)")
   defp source_label("ha"), do: gettext("Home Assistant entities (fallback)")
-  defp source_label("xpeng"), do: gettext("XPENG cloud (native engine)")
   defp source_label(other), do: to_string(other)
 end

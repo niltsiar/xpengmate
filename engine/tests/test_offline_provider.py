@@ -30,10 +30,11 @@ except ImportError:  # pragma: no cover - optional dependency for this test
     web = None
 
 from xpeng_engine.state import EngineState
+from xpeng_engine.teslamate_mapping import Telemetry, build_vehicle_state
 from xpeng_engine.teslamate_provider import ProviderOptions, TeslaMateProvider
 
 TOKEN = "offline-provider-test-token"
-VIN = "L1NNSGHA3SB800783"
+VIN = "L1NNSGHA0SB123456"
 
 #: A parked G6 snapshot, the shape a merged MQTT payload has.
 PARKED_RAW = {
@@ -200,6 +201,22 @@ class NoPositionYetTest(_ProviderCase):
             data = await self._get(session, f"/api/1/vehicles/{vehicle_id}/vehicle_data")
             drive = data["response"]["drive_state"]
             self.assertEqual((drive["latitude"], drive["longitude"]), (-33.8688, 151.2093))
+
+
+class TrunkTest(unittest.TestCase):
+    def test_the_rear_trunk_is_rt_and_the_bonnet_is_ft(self) -> None:
+        def served(door: dict, tail: dict) -> tuple:
+            raw = {"instant": {"door": door, "tail": tail}}
+            state = build_vehicle_state(Telemetry(vin=VIN, raw=raw))
+            return state["ft"], state["rt"]
+
+        rear = {0: 0, 1: 0, 3: 1, 4: 1, 5: 1, 7: 1, 8: 1, 2: None, 6: None, -1: None}
+        for code, expected in rear.items():
+            with self.subTest(trunk_ajar_st_new=code):
+                self.assertEqual(served({"trunk_ajar_st_new": code}, {"tail_status": 1}), (None, expected))
+        self.assertEqual(served({"bonnet_ajar_st": 1}, {"tail_status": 0}), (1, 0))
+        self.assertEqual(served({"bonnet_ajar_st": 0}, {"tail_status": 1}), (0, 1))
+        self.assertEqual(served({}, {}), (None, None))
 
 
 if __name__ == "__main__":

@@ -2,8 +2,7 @@
 """The settings API the XpengMate web UI talks to.
 
 It writes real files into temporary directories, so these tests also pin the
-things that would be security bugs: file modes, refusing malformed PEM/JSON, and
-never echoing a secret back.
+things that would be security bugs: file modes and never echoing a secret back.
 
     python3 -m unittest engine.tests.test_admin -v
 """
@@ -33,34 +32,20 @@ from xpeng_engine.admin import AdminServer
 from xpeng_engine.config import Config
 
 ADMIN_TOKEN = "admin-test-token"
-CA = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
-KEY = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n"
-TENANT = {"deviceId": "4dc51b29c3dee8b8ea6f7648ce407ffa", "keys": {"0": "AAAA"}, "version": 2}
-TOKENS = {
-    "accessToken": "sealed-access",
-    "refreshToken": "sealed-refresh",
-    "uid": "10225403",
-    "vin": "L1NNSGHA3SB800783",
-    "account_email": "test@example.com",
-}
-
 
 @unittest.skipIf(aiohttp is None, "aiohttp is not installed")
 class AdminApiTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.root = tempfile.mkdtemp(prefix="xpengmate-admin-")
         self.config = Config(
-            vin="L1NNSGHA3SB800783",
-            cert_dir=os.path.join(self.root, "certs"),
-            tenant_file=os.path.join(self.root, "secrets", "tenant.json"),
-            token_file=os.path.join(self.root, "secrets", "tokens.json"),
+            vin="L1NNSGHA0SB123456",
             runtime_file=os.path.join(self.root, "config", "engine.json"),
             provider_token="local-provider-token",
             admin_token=ADMIN_TOKEN,
             source="ha",
             ha_url="http://ha",
             ha_token="ha-token",
-            ha_entity_prefix="xpeng_800783",
+            ha_entity_prefix="xpeng_123456",
         )
         self.server = AdminServer(
             config=self.config,
@@ -127,7 +112,7 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_put_config_takes_the_source_card_payload_and_refuses_a_usable_capacity(self) -> None:
         cases = (
-            ({"source": "ha", "vin": "L1NNSGHA3SB800783"}, 200),
+            ({"source": "ha", "vin": "L1NNSGHA0SB123456"}, 200),
             ({"source": "ha", "usable_battery_kwh": 80.0}, 400),
         )
         async with aiohttp.ClientSession() as session:
@@ -190,59 +175,15 @@ class AdminApiTest(unittest.IsolatedAsyncioTestCase):
             ) as response:
                 self.assertEqual(response.status, 200)
 
-    async def test_credentials_are_written_with_mode_600(self) -> None:
+    async def test_the_removed_direct_source_cannot_be_saved_or_tested(self) -> None:
         async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base}/credentials",
-                headers=self.headers,
-                json={
-                    "ca_chain": CA,
-                    "client_cert": CA,
-                    "client_key": KEY,
-                    "tenant": TENANT,
-                    "tokens": TOKENS,
-                },
-            ) as response:
-                self.assertEqual(response.status, 200, await response.text())
-                payload = await response.json()
-        self.assertEqual(payload["installed"], ["ca_chain.crt", "tenant", "tokens"])
-        for name in ("ca-chain.crt", "client-cert-0.pem", "client-key.pem"):
-            path = Path(self.config.cert_dir) / name
-            self.assertTrue(path.is_file())
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        tenant = json.loads(Path(self.config.tenant_file).read_text())
-        self.assertEqual(tenant["deviceId"], TENANT["deviceId"])
-        wrapper = json.loads(Path(self.config.token_file).read_text())
-        self.assertEqual(wrapper["json"]["accessToken"], "sealed-access")
-        self.assertIn("jsonText", wrapper)
-        stored = runtime.read_runtime(self.config.runtime_file)
-        self.assertEqual(stored["source"], "xpeng")
-        self.assertEqual(stored["vin"], "L1NNSGHA3SB800783")
-
-    async def test_credentials_reject_a_bad_pem(self) -> None:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base}/credentials",
-                headers=self.headers,
-                json={
-                    "ca_chain": "not a pem",
-                    "client_cert": CA,
-                    "client_key": KEY,
-                    "tenant": TENANT,
-                    "tokens": TOKENS,
-                },
-            ) as response:
-                self.assertEqual(response.status, 400)
-                self.assertIn("PEM", (await response.json())["error"])
-
-    async def test_test_endpoint_reports_native_credentials(self) -> None:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(
-                f"{self.base}/test", headers=self.headers, json={"source": "xpeng"}
-            ) as response:
-                payload = await response.json()
-        self.assertFalse(payload["ok"])
-        self.assertIn("credentials", payload)
+            for method, path in (("POST", "/test"), ("PUT", "/config")):
+                with self.subTest(path=path):
+                    async with session.request(
+                        method, f"{self.base}{path}", headers=self.headers, json={"source": "xpeng"}
+                    ) as response:
+                        self.assertEqual(response.status, 400)
+        self.assertEqual(runtime.read_runtime(self.config.runtime_file), {})
 
 
 class RuntimeFileTest(unittest.TestCase):
@@ -259,8 +200,8 @@ class RuntimeFileTest(unittest.TestCase):
         self.assertFalse(hasattr(config, "usable_battery_kwh"))
         self.assertNotIn("usable_battery_kwh", runtime.sanitized(config))
 
-        runtime.write_runtime(path, {"vin": "L1NNSGHA3SB800783"})
-        self.assertEqual(runtime.load_runtime_config(path).vin, "L1NNSGHA3SB800783")
+        runtime.write_runtime(path, {"vin": "L1NNSGHA0SB123456"})
+        self.assertEqual(runtime.load_runtime_config(path).vin, "L1NNSGHA0SB123456")
 
 
 if __name__ == "__main__":

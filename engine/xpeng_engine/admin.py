@@ -1,23 +1,20 @@
-"""The engine's settings API: read/modify the data source and its credentials.
+"""The engine's settings API: read/modify the data source.
 
 The XpengMate web UI is the only intended caller. It listens on its own port on
 the compose network (never exposed publicly), requires the provider token, and
-never returns a secret - only whether one is configured and enough identity
-(account, VIN, device-id tail) to recognise it.
+never returns a secret - only whether one is configured.
 
 Applying a change restarts the engine process; compose's `restart: always`
 brings it back on the new configuration. A few seconds of the provider being
 unavailable is preferable to every settings write needing a rewrite of a running
-MQTT session in place.
+source in place.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
-from pathlib import Path
 from typing import Any, Callable
 
 try:
@@ -28,8 +25,11 @@ except ImportError:  # pragma: no cover
     web = None
 
 from . import runtime
+from .config import SOURCES
 
 _LOGGER = logging.getLogger(__name__)
+
+_CHOOSE_SOURCE = "Choose the provider source or the Home Assistant source."
 
 
 class AdminServer:
@@ -71,7 +71,6 @@ class AdminServer:
         app.router.add_get("/status", self._handle_status)
         app.router.add_get("/config", self._handle_get_config)
         app.router.add_put("/config", self._handle_put_config)
-        app.router.add_post("/credentials", self._handle_credentials)
         app.router.add_post("/test", self._handle_test)
         app.router.add_post("/restart", self._handle_restart)
         self._runner = web.AppRunner(app, access_log=None)
@@ -114,7 +113,6 @@ class AdminServer:
             "source": self.config.source,
             "provider_port": self.config.provider_port,
             "admin_port": self._port,
-            "credentials": runtime.credentials_summary(self.config),
             "config": runtime.sanitized(self.config),
         }
         payload.update(self._status_provider() or {})
@@ -140,7 +138,7 @@ class AdminServer:
             return web.json_response(
                 {"error": f"unknown settings: {', '.join(sorted(unknown))}"}, status=400
             )
-        if update.get("source") and update["source"] not in ("xpeng", "provider", "ha"):
+        if update.get("source") and update["source"] not in SOURCES:
             return web.json_response({"error": "invalid source"}, status=400)
         problem = self._stored_token_leak(update) or self._validate_effective(update)
         if problem:
@@ -149,35 +147,6 @@ class AdminServer:
         _LOGGER.info("settings updated: %s", sorted(update))
         asyncio.get_running_loop().call_later(0.4, self._restart)
         return web.json_response({"ok": True, "restarting": True})
-
-    async def _handle_credentials(self, request: "web.Request") -> "web.Response":
-        try:
-            payload = await request.json()
-        except ValueError:
-            return web.json_response({"error": "invalid JSON"}, status=400)
-        if not isinstance(payload, dict):
-            return web.json_response({"error": "body must be an object"}, status=400)
-        try:
-            written = self._install_credentials(payload)
-        except ValueError as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-        runtime.write_runtime(
-            self.config.runtime_file,
-            {
-                "source": "xpeng",
-                "vin": written.get("vin") or self.config.vin,
-            },
-        )
-        _LOGGER.info("XPENG credentials installed: %s", ", ".join(written["installed"]))
-        asyncio.get_running_loop().call_later(0.4, self._restart)
-        return web.json_response(
-            {
-                "ok": True,
-                "installed": written["installed"],
-                "vin": written.get("vin"),
-                "restarting": True,
-            }
-        )
 
     async def _handle_test(self, request: "web.Request") -> "web.Response":
         try:
@@ -210,11 +179,7 @@ class AdminServer:
                 )
             probe = await self._probe_ha(url, token, prefix)
             return web.json_response(probe)
-        summary = runtime.credentials_summary(self.config)
-        ok = all(item.get("present") for item in summary["certs"].values()) and summary[
-            "tenant"
-        ].get("present") and summary["tokens"].get("present")
-        return web.json_response({"ok": bool(ok), "source": "xpeng", "credentials": summary})
+        return web.json_response({"ok": False, "error": _CHOOSE_SOURCE}, status=400)
 
     async def _handle_restart(self, request: "web.Request") -> "web.Response":
         asyncio.get_running_loop().call_later(0.4, self._restart)
@@ -270,66 +235,9 @@ class AdminServer:
                     "The Home Assistant entity source needs a " + ", ".join(missing) +
                     ". Enter them and save again."
                 )
-        elif source == "xpeng":
-            summary = runtime.credentials_summary(self.config)
-            certs_ok = all(item.get("present") for item in summary["certs"].values())
-            if not (certs_ok and summary["tenant"].get("present") and summary["tokens"].get("present")):
-                return (
-                    "The XPENG cloud source needs the certificates, tenant and token "
-                    "files installed first."
-                )
+        else:
+            return _CHOOSE_SOURCE
         return None
-
-    # -- credentials ------------------------------------------
-
-    def _install_credentials(self, payload: dict[str, Any]) -> dict[str, Any]:
-        required = ("ca_chain", "client_cert", "client_key", "tenant", "tokens")
-        missing = [key for key in required if not payload.get(key)]
-        if missing:
-            raise ValueError(f"missing credential fields: {', '.join(missing)}")
-
-        ca_chain = str(payload["ca_chain"])
-        client_cert = str(payload["client_cert"])
-        client_key = str(payload["client_key"])
-        if "BEGIN CERTIFICATE" not in ca_chain:
-            raise ValueError("ca_chain does not look like a PEM certificate")
-        if "BEGIN CERTIFICATE" not in client_cert:
-            raise ValueError("client_cert does not look like a PEM certificate")
-        if "PRIVATE KEY" not in client_key:
-            raise ValueError("client_key does not look like a PEM private key")
-
-        tenant = _parse_json(payload["tenant"], "tenant")
-        tokens = _parse_json(payload["tokens"], "tokens")
-        if isinstance(tokens.get("json"), dict):
-            tokens = tokens["json"]
-        if not tenant.get("deviceId") or not tenant.get("keys"):
-            raise ValueError("tenant JSON needs deviceId and keys")
-        if not tokens.get("accessToken") or not tokens.get("refreshToken"):
-            raise ValueError("tokens JSON needs accessToken and refreshToken")
-
-        cert_dir = Path(self.config.cert_dir)
-        cert_dir.mkdir(parents=True, exist_ok=True)
-        for name, content in (
-            ("ca-chain.crt", ca_chain),
-            ("client-cert-0.pem", client_cert),
-            ("client-key.pem", client_key),
-        ):
-            _write_secret(cert_dir / name, content)
-
-        secrets_dir = Path(os.path.dirname(self.config.tenant_file) or ".")
-        secrets_dir.mkdir(parents=True, exist_ok=True)
-        _write_secret(
-            Path(self.config.tenant_file),
-            json.dumps(tenant, indent=2, sort_keys=True),
-        )
-        wrapper = {
-            "json": tokens,
-            "jsonText": json.dumps(tokens, separators=(",", ":")),
-        }
-        _write_secret(Path(self.config.token_file), json.dumps(wrapper, indent=2))
-
-        vin = str(payload.get("vin") or tokens.get("vin") or "")
-        return {"installed": ["ca_chain.crt", "tenant", "tokens"], "vin": vin}
 
     # -- probes -----------------------------------------------
 
@@ -392,24 +300,3 @@ class AdminServer:
         except Exception as exc:  # noqa: BLE001
             result["error"] = str(exc)
         return result
-
-
-def _parse_json(value: Any, label: str) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    try:
-        parsed = json.loads(str(value))
-    except ValueError as exc:
-        raise ValueError(f"{label} is not valid JSON: {exc}") from exc
-    if not isinstance(parsed, dict):
-        raise ValueError(f"{label} JSON must be an object")
-    return parsed
-
-
-def _write_secret(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    with open(temporary, "w", encoding="utf-8") as handle:
-        handle.write(content)
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)

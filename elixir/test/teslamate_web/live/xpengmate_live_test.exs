@@ -166,11 +166,40 @@ defmodule TeslaMateWeb.XpengMateLiveTest do
         assert find(html, "#source-form [name='source[usable_battery_kwh]']") == []
 
         view
-        |> form("#source-form", source: %{vin: "L1NNSGHA3SB800783"})
+        |> form("#source-form", source: %{vin: "L1NNSGHA0SB123456"})
         |> render_submit()
 
         assert_received {:engine_config, payload}
-        assert payload == %{"source" => "ha", "vin" => "L1NNSGHA3SB800783"}
+        assert payload == %{"source" => "ha", "vin" => "L1NNSGHA0SB123456"}
+      end
+    end
+  end
+
+  describe "an engine with the removed source saved" do
+    test "shows the error of the engine and offers the provider source", %{conn: conn} do
+      status = %{
+        "source" => "xpeng",
+        "last_error" => "The xpeng source was removed",
+        "config" => %{"source" => "xpeng", "provider_url" => "http://ha:8200"}
+      }
+
+      mock =
+        {Client, [],
+         [
+           engine_status: fn -> {:ok, status} end,
+           history_status: fn -> {:error, "service unreachable"} end,
+           exports_status: fn -> {:ok, %{"running" => false, "imports" => []}} end,
+           dataact_status: fn -> {:error, :not_configured} end
+         ]}
+
+      with_mocks [mock] do
+        assert {:ok, _view, html} = live(conn, "/xpengmate")
+
+        assert html =~ "The xpeng source was removed"
+        assert [%{"value" => "provider"}] = attrs(html, "#source-form option[selected]")
+
+        assert [%{"value" => "http://ha:8200"}] =
+                 attrs(html, "#source-form [name='source[provider_url]']")
       end
     end
   end

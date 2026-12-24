@@ -1,46 +1,37 @@
 # Vendored code
 
-The modules listed below are copied **verbatim** from the XPENG Home Assistant
+The modules listed below come from the XPENG Home Assistant
 integration, [xpengtoolkit/xpengtoolkit](https://github.com/xpengtoolkit/xpengtoolkit)
-(`custom_components/xpeng/`). They carry the three things that are expensive to
-get right and have already been proven against a live car: the app-tier request
-signing and login chain, the mTLS MQTT client with its JSON decode and
-partial-frame merging, and the mapping from XPENG's telemetry tree to the JSON
-shapes TeslaMate 4.x expects.
+(`custom_components/xpeng/`). They carry the mapping from XPENG's telemetry tree
+to the JSON shapes TeslaMate 4.x expects, and the server that sends them.
 
-Vendored from the **0.6.16 release** (the first release that ships the provider;
-the working-tree copy this engine was built from was byte-identical to it).
+Vendored from the **0.6.16 release** (the first release that ships the provider).
 
-| File | Upstream | sha256 |
+| File | Upstream | sha256 of this copy |
 |---|---|---|
-| `xpeng_api.py` | `custom_components/xpeng/xpeng_api.py` | see below |
-| `xpeng_errors.py` | `custom_components/xpeng/xpeng_errors.py` | |
-| `mqtt_client.py` | `custom_components/xpeng/mqtt_client.py` | |
-| `vin_descriptor.py` | `custom_components/xpeng/vin_descriptor.py` | |
-| `teslamate_mapping.py` | `custom_components/xpeng/teslamate_mapping.py` | modified, now `c4e64bb3…` |
-| `teslamate_provider.py` | `custom_components/xpeng/teslamate_provider.py` | modified, now `591b274d…` |
+| `teslamate_mapping.py` | `custom_components/xpeng/teslamate_mapping.py` | `9df6aeec…` |
+| `teslamate_provider.py` | `custom_components/xpeng/teslamate_provider.py` | `b44e9850…` |
 
 These things differ from upstream:
 
-* `const.py` is **not** vendored — upstream's imports Home Assistant's sensor and
-  binary-sensor device classes. `xpeng_engine/const.py` provides the three plain
-  values the vendored modules actually import.
-* `teslamate_provider.py`'s `async_start_teslamate_provider()` entry point is not
-  used. The engine constructs `TeslaMateProvider(source, options)` directly,
-  because there is no Home Assistant coordinator to wrap.
-
+* `teslamate_provider.py` has no `async_start_teslamate_provider()`, because there is no
+  Home Assistant coordinator to wrap. The engine constructs
+  `TeslaMateProvider(source, options)` directly.
 * `teslamate_mapping.py` is **modified**. `normalise_charge_state` rounds the integer
   charge fields and derives the AC `charger_phases`. Above 270 V a sample is 3-phase AC only when P / (V * I)
   is between 1.4 and 2.1; then the voltage becomes the per-phase value. Any other sample is DC.
   A refresh must re-apply this change.
 * `teslamate_provider.py` sends the car's own session energy (`charge_capacity`, the energy
   at the inlet) and never an estimate from the battery percentage.
+* `teslamate_mapping.py` sends the rear trunk as `rt` and the bonnet as `ft`, the two
+  fields TeslaMate reads.
+* `teslamate_provider.py` sends the time of the car's data in the timestamps, and
+  answers `offline` for a drive or a charge whose last frame is older than 10 minutes.
 * `teslamate_mapping.py` and `teslamate_provider.py` serve no position before the car's
   first GPS fix: `vehicle_data` answers 408 "vehicle unavailable" and the stream sends no
   frame. TeslaMate then stores no position, instead of one at latitude 0, longitude 0.
 
-Everything else in `xpeng_engine/` (`config.py`, `state.py`, `api_session.py`,
-`service.py`) is original to this project.
+Everything else in `xpeng_engine/` is original to this project.
 
 ## Why this is vendored rather than a dependency
 
@@ -53,7 +44,7 @@ it is a deliberate copy-and-diff, never an implicit upgrade.
 
 ```bash
 SRC=/path/to/xpengtoolkit/custom_components/xpeng
-cp "$SRC"/{xpeng_api,xpeng_errors,mqtt_client,vin_descriptor,teslamate_mapping,teslamate_provider}.py engine/xpeng_engine/
+cp "$SRC"/{teslamate_mapping,teslamate_provider}.py engine/xpeng_engine/
 python3 - <<'PY'
 import ast, pathlib
 for p in pathlib.Path('engine/xpeng_engine').glob('*.py'):

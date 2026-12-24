@@ -20,7 +20,7 @@ from xpeng_engine.teslamate_provider import (
     TeslaMateProvider,
 )
 
-VIN = "L1NNSGHA3SB800783"
+VIN = "L1NNSGHA0SB123456"
 
 
 def charging_frame(soc: int, capacity: Any = None) -> dict[str, Any]:
@@ -58,10 +58,12 @@ class SessionEnergyTest(unittest.TestCase):
         )
         self.now_ms = 1_700_000_000_000
 
-    def feed(self, raw: dict[str, Any]) -> float | None:
+    def feed(self, raw: dict[str, Any], age: float = 0.0) -> float | None:
         """Deliver one frame and return the energy the provider reports."""
         self.now_ms += 10_000
-        snapshot = Telemetry(vin=VIN, raw=raw, now_ms=self.now_ms)
+        snapshot = Telemetry(
+            vin=VIN, raw=raw, now_ms=self.now_ms, data_age_seconds=age
+        )
         self.source.update([snapshot])
         prepared = self.provider._prepared()[0]
         energy, _ = self.provider._session_values(prepared)
@@ -96,6 +98,11 @@ class SessionEnergyTest(unittest.TestCase):
         self.feed(charging_frame(soc=60))
         energy = self.feed(charging_frame(soc=62, capacity=1.5))
         self.assertEqual(energy, 1.5)
+
+    def test_a_charge_after_a_lost_signal_does_not_inherit_the_previous_value(self) -> None:
+        self.assertEqual(self.feed(charging_frame(soc=60, capacity=38.8)), 38.8)
+        self.feed(charging_frame(soc=60, capacity=38.8), age=3600)
+        self.assertEqual(self.feed(charging_frame(soc=62, capacity=1.5)), 1.5)
 
 
 if __name__ == "__main__":

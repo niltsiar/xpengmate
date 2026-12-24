@@ -436,7 +436,8 @@ def tesla_vehicle_state(
     because the integration's passive query cadence is minutes-to-an-hour and a
     sleeping car answers with a stub.
 
-    * a driving or charging car is online, whatever the age of the last frame;
+    * a driving or charging car is online; the provider answers ``offline`` itself
+      once its last frame is too old;
     * a disconnected cloud socket is ``offline`` (nothing can be learned);
     * a parked car with no real data for ``ASLEEP_SECONDS`` is ``asleep``.
     """
@@ -511,8 +512,8 @@ def _timestamp_ms(snapshot: Telemetry) -> int:
     """Non-zero, non-decreasing timestamp for every section.
 
     TeslaMate discards a fetch whose ``drive_state.timestamp`` goes backwards
-    and dates state rows from it, so the provider keeps it monotonic; a
-    restored-from-cache snapshot can be older than "now", so ``data_ms`` wins.
+    and dates state rows from it, so the provider keeps it monotonic.
+    ``data_ms`` is the time of the car's data and wins over the request time.
     """
     return int(snapshot.data_ms or snapshot.now_ms or _now_ms())
 
@@ -731,6 +732,16 @@ def build_climate_state(snapshot: Telemetry) -> dict[str, Any]:
     }
 
 
+def _rear_trunk(door: Mapping[str, Any], tail: Mapping[str, Any]) -> int | None:
+    """1 = open, 0 = closed, None = unknown. Codes measured on a G6."""
+    code = as_int(door.get("trunk_ajar_st_new"))
+    if code is None:
+        return {0: 0, 1: 1}.get(as_int(tail.get("tail_status")))
+    if code in (0, 1):
+        return 0
+    return 1 if code in (3, 4, 5, 7, 8) else None
+
+
 def build_vehicle_state(snapshot: Telemetry) -> dict[str, Any]:
     """Tesla's ``vehicle_state``.
 
@@ -755,9 +766,8 @@ def build_vehicle_state(snapshot: Telemetry) -> dict[str, Any]:
         "pf": as_int(door.get("passenger_door_ajar_st")),
         "dr": as_int(door.get("rear_left_door_ajar_st")),
         "pr": as_int(door.get("rear_right_door_ajar_st")),
-        "ft": as_int(tail.get("tail_status")),
-        "rt": None,
-        "fr": as_int(door.get("bonnet_ajar_st")),
+        "ft": {0: 0, 1: 1}.get(as_int(door.get("bonnet_ajar_st"))),
+        "rt": _rear_trunk(door, tail),
         "tpms_pressure_fl": kpa_to_bar(as_float(tpms.get("tpms_pressure_fl"))),
         "tpms_pressure_fr": kpa_to_bar(as_float(tpms.get("tpms_pressure_fr"))),
         "tpms_pressure_rl": kpa_to_bar(as_float(tpms.get("tpms_pressure_rl"))),
@@ -1004,9 +1014,3 @@ def frame(
         payload["value"] = value
     payload.update(extra)
     return payload
-
-
-def subscribe_value(columns: Iterable[str] | None = None) -> str:
-    """The ``value`` of a ``data:subscribe_oauth`` frame (what we advertise)."""
-    columns = tuple(columns) if columns is not None else STREAM_COLUMNS
-    return ",".join(columns)

@@ -64,7 +64,7 @@ NO_ANSWER_STATES = {"unavailable", "unknown"}
 
 
 def sibling_entity(entity_id: str, suffix: str) -> str:
-    """``sensor.xpeng_800783_polling_status`` -> ``sensor.xpeng_800783_<suffix>``.
+    """``sensor.xpeng_123456_polling_status`` -> ``sensor.xpeng_123456_<suffix>``.
 
     The integration exposes odometer and battery next to the polling status. If
     the configured entity is not the integration's polling status there is no
@@ -108,7 +108,6 @@ class SleepStatus:
         self._ttl = ttl
         self._timeout = timeout
         self._session: "aiohttp.ClientSession | None" = None
-        self._value: float | None = None
         self._fetched_at = 0.0
         self._error: str | None = None
         self.raw_status: str | None = None
