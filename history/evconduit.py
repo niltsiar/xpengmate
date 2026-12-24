@@ -105,14 +105,12 @@ class Evconduit:
         _LOGGER.info("EVConduit: %d charging sessions", len(rows))
         return rows
 
-    def positions(self, vin: str, since: str | None = None) -> list[dict[str, Any]]:
+    def positions(self, vin: str) -> list[dict[str, Any]]:
         params = {
             "select": "recorded_at,latitude,longitude,speed_kmh,heading,altitude_m,accuracy_m,source",
             "vin": f"eq.{vin}",
             "order": "recorded_at.asc",
         }
-        if since:
-            params["recorded_at"] = f"gte.{since}"
         rows = list(self._pages("vehicle_positions", params))
         _LOGGER.info("EVConduit: %d positions", len(rows))
         return rows

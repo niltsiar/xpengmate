@@ -8,15 +8,17 @@ What is written, in TeslaMate's own schema:
   positions            from vehicle_positions (the GPS logger), attached to drives
   charging_processes   from xpeng_charging_sessions
   states               derived from observed coverage (online) and its gaps (asleep)
+  charges              from the decimated power curve of a session, when it has one
 
-What is deliberately NOT written: `charges` (the per-sample power curve needs the
-export's 1 Hz file, not these aggregates), `updates` (XPENG history has no version
-series), addresses and geofences (no reverse geocoding is run here).
+What is deliberately NOT written: `updates` (XPENG history has no version series),
+addresses and geofences (no reverse geocoding is run here).
 
 Idempotency: every inserted row is recorded in `xpengmate_import` under its
-natural key. A re-run deletes what it imported last time and re-creates it; rows
-the live logger wrote are never touched, and are detected by *not* appearing in
-that table.
+natural key (`VIN:<start>`), and a re-run merges on that key. A known row stays
+and changes only when the source gives it another start or end. A row that the user
+deleted is not imported again. Rows of the live logger, the export import and
+the gap repair have no key of this importer: they are never changed, and a
+record that overlaps one of them is not imported.
 """
 
 from __future__ import annotations
@@ -33,12 +35,23 @@ from typing import Any, Iterable, Sequence
 import psycopg
 
 import export_enrich
+import repair_drive_gaps
 from evconduit import Evconduit
 from export_parser import ac_phases
 
 _LOGGER = logging.getLogger("xpengmate.history")
 
 UTC = dt.timezone.utc
+TYRE_TOLERANCE = dt.timedelta(hours=1)
+
+Window = tuple[dt.datetime, dt.datetime]
+
+#: What `backfill_teslamate` derives from a start or an end, only where it is NULL.
+DERIVED_AT_EDGE = {
+    "drive": ("position_id", "address_id", "geofence_id", "ideal_range_km", "rated_range_km", "km"),
+    "charging_process": ("rated_range_km",),
+    "state": (),
+}
 
 
 # -- helpers -------------------------------------------------
@@ -103,6 +116,9 @@ def chunks(items: Sequence[Any], size: int = 500) -> Iterable[Sequence[Any]]:
 # -- database ------------------------------------------------
 
 
+#: The table of each kind of `xpengmate_import` row that has a start and an end.
+TABLES = {"drive": "drives", "charging_process": "charging_processes", "state": "states"}
+
 SCHEMA_CONCESSION = """
 ALTER TABLE charging_processes ALTER COLUMN position_id DROP NOT NULL
 """
@@ -131,7 +147,11 @@ class Store:
 
     def prepare(self) -> int:
         with self.conn.cursor() as cur:
+            # A session lock, so it outlasts the commits; closing the connection releases it.
+            # It comes before the DDL: the repair job takes this lock before it touches the same tables.
+            cur.execute("SELECT pg_advisory_lock(%s)", (repair_drive_gaps.DRIVES_LOCK_KEY,))
             cur.execute(TRACKING_TABLE)
+            cur.execute(repair_drive_gaps.SCHEMA)
             cur.execute(SCHEMA_CONCESSION)
             cur.execute("SELECT id FROM cars WHERE vin = %s", (self.vin,))
             row = cur.fetchone()
@@ -140,18 +160,15 @@ class Store:
                 self.car_id = int(row[0])
                 _LOGGER.info("Using existing car id %s", self.car_id)
             else:
-                cur.execute(
-                    "INSERT INTO car_settings (id) VALUES (DEFAULT) RETURNING id"
-                )
+                cur.execute("INSERT INTO car_settings DEFAULT VALUES RETURNING id")
                 settings_id = cur.fetchone()[0]
                 now = dt.datetime.now(UTC).replace(tzinfo=None)
                 cur.execute(
                     """
                     INSERT INTO cars
-                        (eid, vid, vin, name, model, trim_badging, efficiency,
-                         inserted_at, updated_at, settings_id, display_priority,
-                         marketing_name)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        (eid, vid, vin, name, inserted_at, updated_at, settings_id,
+                         display_priority)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING id
                     """,
                     (
@@ -159,14 +176,10 @@ class Store:
                         vid,
                         self.vin,
                         os.environ.get("XPENG_CAR_NAME", "XPeng"),
-                        "xpeng",
-                        "G6",
-                        None,
                         now,
                         now,
                         settings_id,
                         1,
-                        "XPeng",
                     ),
                 )
                 self.car_id = int(cur.fetchone()[0])
@@ -178,40 +191,19 @@ class Store:
 
     # -- tracking --------------------------------------------
 
-    def tracked_ids(self, kind: str) -> list[int]:
+    def _tracked(self, kind: str) -> dict[str, int | None]:
+        """Row id by source key, for the rows of this car that this importer wrote."""
+        prefix = f"{self.vin}:"
         with self.conn.cursor() as cur:
             cur.execute(
-                "SELECT target_id FROM xpengmate_import WHERE kind = %s AND target_id IS NOT NULL",
-                (kind,),
+                "SELECT source_key, target_id FROM xpengmate_import"
+                " WHERE kind = %s AND substr(source_key, 1, %s) = %s",
+                (kind, len(prefix), prefix),
             )
-            return [int(row[0]) for row in cur.fetchall()]
+            return dict(cur.fetchall())
 
-    def forget(self, kinds: Sequence[str]) -> int:
-        """Delete the rows a previous run created, leaving live rows alone."""
-        removed = 0
-        order = ["charging_process", "drive", "position", "state"]
-        tables = {
-            "charging_process": "charging_processes",
-            "drive": "drives",
-            "position": "positions",
-            "state": "states",
-        }
-        with self.conn.cursor() as cur:
-            for kind in order:
-                if kind not in kinds:
-                    continue
-                ids = self.tracked_ids(kind)
-                if not ids:
-                    continue
-                cur.execute(
-                    f"DELETE FROM {tables[kind]} WHERE id = ANY(%s)", (ids,)
-                )
-                removed += cur.rowcount
-                cur.execute(
-                    "DELETE FROM xpengmate_import WHERE kind = %s", (kind,)
-                )
-        self.conn.commit()
-        return removed
+    def _key(self, start: dt.datetime) -> str:
+        return f"{self.vin}:{start.isoformat()}"
 
     def remember(self, kind: str, key: str, target_id: int | None) -> None:
         with self.conn.cursor() as cur:
@@ -225,121 +217,134 @@ class Store:
                 (kind, key, target_id),
             )
 
-    # -- untracked (live) coverage ---------------------------
+    # -- merge -----------------------------------------------
 
-    def untracked_drives(self) -> list[tuple[dt.datetime, dt.datetime]]:
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT start_date, COALESCE(end_date, start_date)
-                FROM drives d
-                WHERE d.car_id = %s
-                  AND NOT EXISTS (SELECT 1 FROM xpengmate_import i
-                                  WHERE i.kind IN ('drive','export-drive') AND i.target_id = d.id)
-                """,
-                (self.car_id,),
-            )
-            return [(row[0], row[1]) for row in cur.fetchall()]
-
-    def untracked_charge_windows(self) -> list[tuple[dt.datetime, dt.datetime]]:
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT start_date, COALESCE(end_date, start_date)
-                FROM charging_processes c
-                WHERE c.car_id = %s
-                  AND NOT EXISTS (SELECT 1 FROM xpengmate_import i
-                                  WHERE i.kind IN ('charging_process','export-charge') AND i.target_id = c.id)
-                """,
-                (self.car_id,),
-            )
-            return [(row[0], row[1]) for row in cur.fetchall()]
-
-    def untracked_position_dates(self) -> set[dt.datetime]:
-        with self.conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.date
-                FROM positions p
-                WHERE p.car_id = %s
-                  AND NOT EXISTS (SELECT 1 FROM xpengmate_import i
-                                  WHERE i.kind = 'position' AND i.target_id = p.id)
-                """,
-                (self.car_id,),
-            )
-            return {row[0] for row in cur.fetchall()}
-
-    # -- inserts ---------------------------------------------
-
-    def insert_drives(self, trips: list[dict[str, Any]], skip: list[tuple]) -> list[tuple]:
-        """Insert drives; returns (start, end, id) windows for position linking."""
-        windows: list[tuple[dt.datetime, dt.datetime, int]] = []
-        inserted = 0
-        with self.conn.cursor() as cur:
-            for trip in trips:
-                start = naive_utc(trip.get("started_at"))
-                end = naive_utc(trip.get("ended_at"))
-                if start is None or end is None or end <= start:
-                    continue
-                if _overlaps(start, end, skip):
-                    continue
-                key = f"{self.vin}:{start.isoformat()}"
-                distance = as_float(trip.get("distance_km"))
-                duration = as_int(trip.get("duration_seconds"))
-                cur.execute(
-                    """
-                    INSERT INTO drives
-                        (start_date, end_date, distance, duration_min, start_km,
-                         end_km, speed_max, power_max, power_min, outside_temp_avg,
-                         inside_temp_avg, start_ideal_range_km, end_ideal_range_km,
-                         start_rated_range_km, end_rated_range_km, ascent, descent,
-                         car_id)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    RETURNING id
-                    """,
-                    (
-                        start,
-                        end,
-                        distance,
-                        round(duration / 60) if duration else None,
-                        as_float(trip.get("odometer_start")),
-                        as_float(trip.get("odometer_end")),
-                        as_int(trip.get("max_speed_kmh")),
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        None,
-                        self.car_id,
-                    ),
-                )
-                drive_id = int(cur.fetchone()[0])
-                self.remember("drive", key, drive_id)
-                windows.append((start, end, drive_id))
-                inserted += 1
-        self.conn.commit()
-        _LOGGER.info("Imported %d drives", inserted)
-        return windows
-
-    def insert_positions(
+    def merge(
         self,
+        trips: list[dict[str, Any]],
+        sessions: list[dict[str, Any]],
         positions: list[dict[str, Any]],
-        drive_windows: list[tuple[dt.datetime, dt.datetime, int]],
-        skip_dates: set[dt.datetime],
+        tyres: list[dict[str, Any]],
+        states: list[tuple[dt.datetime, dt.datetime, str]],
+    ) -> None:
+        """Merge the source's records into the car's history; the caller commits."""
+        drives, _added, _updated = self._merge_windows("drive", _drive_records(trips))
+        own_positions = self.merge_positions(positions, drives)
+        self.merge_charging_processes(sessions, own_positions)
+        self.import_tyre_pressures(tyres)
+        self._merge_windows(
+            "state",
+            [{"start_date": start, "end_date": end, "state": state} for start, end, state in states if end > start],
+        )
+
+    def _merge_windows(
+        self, kind: str, records: list[dict[str, Any]]
+    ) -> tuple[dict[int, Window], set[int], set[int]]:
+        """Merge records with a start and an end into the table of this kind.
+
+        Returns the windows of this importer's rows by id, and the ids it inserted and updated.
+        """
+        table = TABLES[kind]
+        added: set[int] = set()
+        updated: set[int] = set()
+        with self.conn.cursor() as cur:
+            rows = row_windows(cur, table, self.car_id)
+            tracked = self._tracked(kind)
+            own = {row_id: key for key, row_id in tracked.items() if row_id in rows}
+            others = [window for row_id, window in rows.items() if row_id not in own]
+            listed = {self._key(record["start_date"]) for record in records}
+            # The gap repair moved an edge of these, so their end is not the source's.
+            repaired: set[int] = set()
+            if kind == "drive":
+                cur.execute("SELECT drive_id FROM xpengmate_drive_repairs WHERE car_id = %s", (self.car_id,))
+                repaired = {row[0] for row in cur.fetchall()}
+
+            def drop(row_id: int) -> None:
+                key = own.pop(row_id)
+                del tracked[key]
+                cur.execute(f"DELETE FROM {table} WHERE id = %s", (row_id,))
+                cur.execute("DELETE FROM xpengmate_import WHERE kind = %s AND source_key = %s", (kind, key))
+
+            for row_id in [row_id for row_id in own if _overlaps(*rows[row_id], others)]:
+                drop(row_id)
+            for record in records:
+                start, end = record["start_date"], record["end_date"]
+                key = self._key(start)
+                row_id = tracked.get(key)
+                if key in tracked and (row_id not in own or row_id in repaired or rows[row_id][1] == end):
+                    continue
+                if _overlaps(start, end, others):
+                    continue
+                stale = [
+                    other for other, other_key in own.items()
+                    if other_key not in listed and _overlaps(start, end, [rows[other]])
+                ]
+                if repaired.intersection(stale):
+                    continue
+                if row_id is None and stale:
+                    # The source corrected the start. The row keeps its id, and with it the typed cost.
+                    row_id = stale.pop(0)
+                    old_key = own[row_id]
+                    del tracked[old_key]
+                    tracked[key], own[row_id] = row_id, key
+                    cur.execute(
+                        "UPDATE xpengmate_import SET source_key = %s WHERE kind = %s AND source_key = %s",
+                        (key, kind, old_key),
+                    )
+                for other in stale:
+                    drop(other)
+                values = {column: value for column, value in record.items() if value is not None}
+                if row_id is None:
+                    values["car_id"] = self.car_id
+                    cur.execute(
+                        f"INSERT INTO {table} ({', '.join(values)})"
+                        f" VALUES ({', '.join(['%s'] * len(values))}) RETURNING id",
+                        tuple(values.values()),
+                    )
+                    row_id = int(cur.fetchone()[0])
+                    self.remember(kind, key, row_id)
+                    tracked[key], own[row_id] = row_id, key
+                    rows[row_id] = (start, end)
+                    added.add(row_id)
+                else:
+                    moved = [edge for edge, old, new in zip(("start", "end"), rows[row_id], (start, end)) if old != new]
+                    derived = {f"{edge}_{name}": None for edge in moved for name in DERIVED_AT_EDGE[kind]}
+                    values = {**derived, **values}
+                    cur.execute(
+                        f"UPDATE {table} SET {', '.join(f'{column} = %s' for column in values)} WHERE id = %s",
+                        (*values.values(), row_id),
+                    )
+                    rows[row_id] = (start, end)
+                    updated.add(row_id)
+        _LOGGER.info("Merged %s: %d new, %d with a new start or end, %d in all", table, len(added), len(updated), len(own))
+        return {row_id: rows[row_id] for row_id in own}, added, updated
+
+    def merge_positions(
+        self, points: list[dict[str, Any]], drives: dict[int, Window]
     ) -> list[tuple[dt.datetime, int]]:
-        windows = sorted(drive_windows, key=lambda item: item[0])
+        """Insert the new positions and link them to the drives; returns this importer's (date, id) by date."""
+        windows = sorted((start, end, drive_id) for drive_id, (start, end) in drives.items())
         starts = [item[0] for item in windows]
         by_time: list[tuple[dt.datetime, int]] = []
+        other_dates: set[dt.datetime] = set()
         inserted = 0
         with self.conn.cursor() as cur:
-            for point in positions:
+            tracked = self._tracked("position")
+            own = set(tracked.values())
+            cur.execute("SELECT id, date, drive_id FROM positions WHERE car_id = %s", (self.car_id,))
+            for position_id, when, linked in cur.fetchall():
+                if position_id not in own:
+                    other_dates.add(when)
+                    continue
+                by_time.append((when, position_id))
+                if linked is not None and not (linked in drives and not drives[linked][0] <= when <= drives[linked][1]):
+                    continue
+                drive_id = _containing_drive(windows, starts, when)
+                if drive_id != linked:
+                    cur.execute("UPDATE positions SET drive_id = %s WHERE id = %s", (drive_id, position_id))
+            for point in points:
                 when = naive_utc(point.get("recorded_at"))
-                if when is None or when in skip_dates:
+                if when is None or when in other_dates or self._key(when) in tracked:
                     continue
                 lat = as_float(point.get("latitude"))
                 lon = as_float(point.get("longitude"))
@@ -347,104 +352,63 @@ class Store:
                     continue
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     continue
-                drive_id = _containing_drive(windows, starts, when)
-                speed = as_float(point.get("speed_kmh"))
-                altitude = as_float(point.get("altitude_m"))
                 cur.execute(
                     """
                     INSERT INTO positions
-                        (date, latitude, longitude, speed, elevation, odometer,
-                         est_battery_range_km, battery_level, car_id, drive_id)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        (date, latitude, longitude, speed, elevation, car_id, drive_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s)
                     RETURNING id
                     """,
                     (
                         when,
                         round(lat, 6),
                         round(lon, 6),
-                        as_int(speed),
-                        as_int(altitude),
-                        None,
-                        None,
-                        None,
+                        as_int(point.get("speed_kmh")),
+                        as_int(point.get("altitude_m")),
                         self.car_id,
-                        drive_id,
+                        _containing_drive(windows, starts, when),
                     ),
                 )
                 position_id = int(cur.fetchone()[0])
-                self.remember(
-                    "position", f"{self.vin}:{when.isoformat()}", position_id
-                )
+                self.remember("position", self._key(when), position_id)
+                tracked[self._key(when)] = position_id
                 by_time.append((when, position_id))
                 inserted += 1
-        self.conn.commit()
         _LOGGER.info("Imported %d positions", inserted)
         by_time.sort()
         return by_time
 
-    def insert_charging_processes(
-        self,
-        sessions: list[dict[str, Any]],
-        position_times: list[tuple[dt.datetime, int]],
-        skip: list[tuple],
-    ) -> list[tuple[dict[str, Any], int]]:
-        times = [item[0] for item in position_times]
-        inserted = 0
-        created: list[tuple[dict[str, Any], int]] = []
+    def merge_charging_processes(
+        self, sessions: list[dict[str, Any]], positions: list[tuple[dt.datetime, int]]
+    ) -> None:
+        """Merge the sessions, give the new ones a position, and write the missing power curves."""
+        own, added, updated = self._merge_windows("charging_process", _charge_records(sessions))
+        times = [item[0] for item in positions]
         with self.conn.cursor() as cur:
-            for session in sessions:
-                start = naive_utc(session.get("started_at"))
-                end = naive_utc(session.get("ended_at"))
-                if start is None or end is None:
-                    continue
-                if _overlaps(start, end, skip):
-                    continue
-                key = f"{self.vin}:{start.isoformat()}"
-                position_id = _nearest_position(times, position_times, start)
-                duration = as_int(session.get("duration_seconds"))
+            for process_id in added:
+                position_id = _nearest_position(times, positions, own[process_id][0])
                 cur.execute(
-                    """
-                    INSERT INTO charging_processes
-                        (start_date, end_date, charge_energy_added, charge_energy_used,
-                         start_battery_level, end_battery_level, duration_min,
-                         outside_temp_avg, car_id, position_id, address_id,
-                         start_ideal_range_km, end_ideal_range_km,
-                         start_rated_range_km, end_rated_range_km, geofence_id, cost)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    RETURNING id
-                    """,
-                    (
-                        start,
-                        end,
-                        as_float(session.get("energy_dc_kwh")),
-                        as_float(session.get("energy_input_kwh")),
-                        as_int(session.get("soc_start")),
-                        as_int(session.get("soc_end")),
-                        round(duration / 60) if duration else None,
-                        None,
-                        self.car_id,
-                        position_id,
-                        None,
-                        as_float(session.get("range_start_km")),
-                        as_float(session.get("range_end_km")),
-                        None,
-                        None,
-                        None,
-                        None,
-                    ),
+                    "UPDATE charging_processes SET position_id = %s WHERE id = %s", (position_id, process_id)
                 )
-                process_id = int(cur.fetchone()[0])
-                self.remember("charging_process", key, process_id)
-                created.append((session, process_id))
-                inserted += 1
-        self.conn.commit()
-        _LOGGER.info("Imported %d charging processes", inserted)
-        return created
+            cur.execute(
+                "SELECT c.charging_process_id, count(*) FROM charges c"
+                " JOIN charging_processes cp ON cp.id = c.charging_process_id"
+                " WHERE cp.car_id = %s GROUP BY c.charging_process_id",
+                (self.car_id,),
+            )
+            samples = dict(cur.fetchall())
+        tracked = self._tracked("charging_process")
+        without_curve = []
+        for session in sessions:
+            start = naive_utc(session.get("started_at"))
+            process_id = tracked.get(self._key(start)) if start else None
+            # The backfill gives a process without samples one synthetic sample.
+            if process_id in own and (process_id in updated or samples.get(process_id, 0) <= 1):
+                without_curve.append((session, process_id))
+        self.insert_charge_samples(without_curve)
 
-    def insert_charge_samples(
-        self, created: list[tuple[dict[str, Any], int]]
-    ) -> int:
-        """Replay each session's power curve into TeslaMate's `charges` table.
+    def insert_charge_samples(self, processes: list[tuple[dict[str, Any], int]]) -> None:
+        """Replace the samples of each process with its session's power curve.
 
         EVConduit keeps a decimated copy of the export's 1 Hz charge series on the
         session row (`curve`: parallel arrays of seconds-from-start, pack amp,
@@ -459,7 +423,7 @@ class Store:
         """
         inserted = 0
         with self.conn.cursor() as cur:
-            for session, process_id in created:
+            for session, process_id in processes:
                 curve = session.get("curve")
                 if not isinstance(curve, dict):
                     continue
@@ -484,6 +448,7 @@ class Store:
                 # phases (NULL), an AC session reports at least one phase.
                 # Without this every re-sync marked all sessions as DC again.
                 phases = None if fast else ac_phases(peak)
+                rows: list[tuple[Any, ...]] = []
                 cumulative = 0.0
                 previous_t: float | None = None
                 for index, t_value in enumerate(seconds):
@@ -505,52 +470,50 @@ class Store:
                     )
                     if ideal_range is None:
                         continue
-                    cur.execute(
-                        """
-                        INSERT INTO charges
-                            (date, battery_level, usable_battery_level,
-                             charge_energy_added, charger_power, charger_actual_current,
-                             charger_voltage, charger_phases, ideal_battery_range_km,
-                             rated_battery_range_km, outside_temp, fast_charger_present,
-                             fast_charger_brand, fast_charger_type, conn_charge_cable,
-                             charging_process_id)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                        """,
+                    current = as_int(amp[index]) if index < len(amp) else None
+                    rows.append(
                         (
                             when,
                             level,
                             level,
                             round(cumulative, 2),
                             max(0, as_int(kw) or 0),
-                            abs(as_int(amp[index])) if index < len(amp) else None,
+                            None if current is None else abs(current),
                             as_int(volt[index]) if index < len(volt) else None,
                             phases,
                             ideal_range,
                             ideal_range,
-                            None,
                             fast,
-                            None,
-                            None,
-                            None,
                             process_id,
-                        ),
+                        )
                     )
-                    inserted += 1
-        self.conn.commit()
+                if len(rows) < 2:
+                    continue
+                cur.execute("DELETE FROM charges WHERE charging_process_id = %s", (process_id,))
+                cur.executemany(
+                    """
+                    INSERT INTO charges
+                        (date, battery_level, usable_battery_level,
+                         charge_energy_added, charger_power, charger_actual_current,
+                         charger_voltage, charger_phases, ideal_battery_range_km,
+                         rated_battery_range_km, fast_charger_present,
+                         charging_process_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    rows,
+                )
+                inserted += len(rows)
         _LOGGER.info("Imported %d charge samples", inserted)
-        return inserted
 
-    def import_tyre_pressures(self, readings: list[dict[str, Any]]) -> int:
-        """Attach the hourly TPMS readings to the nearest position.
+    def import_tyre_pressures(self, readings: list[dict[str, Any]]) -> None:
+        """Give each position without tyre pressures the hourly TPMS reading nearest to it.
 
         `positions` is where TeslaMate stores tyre pressures, and the logger
         writes them on every sample. The history importer has one reading per
-        clock hour, so each position takes the reading closest to its own time,
+        clock hour, so a position takes the reading closest to its own time,
         within an hour. A reading that misses every position is not invented into
         one.
         """
-        if not readings:
-            return 0
         rows = []
         for reading in readings:
             when = naive_utc(reading.get("recorded_at"))
@@ -563,83 +526,77 @@ class Store:
             if when and any(value is not None for value in values):
                 rows.append((when, *values))
         if not rows:
-            return 0
+            return
+        rows.sort(key=lambda row: row[0])
+        times = [row[0] for row in rows]
         with self.conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS xpengmate_tyres")
             cur.execute(
-                """
-                CREATE TEMP TABLE xpengmate_tyres (
-                    recorded_at timestamp without time zone PRIMARY KEY,
-                    fl numeric, fr numeric, rl numeric, rr numeric
+                "SELECT id, date FROM positions WHERE car_id = %s AND date BETWEEN %s AND %s"
+                " AND tpms_pressure_fl IS NULL AND tpms_pressure_fr IS NULL"
+                " AND tpms_pressure_rl IS NULL AND tpms_pressure_rr IS NULL",
+                (self.car_id, times[0] - TYRE_TOLERANCE, times[-1] + TYRE_TOLERANCE),
+            )
+            updates = []
+            for position_id, when in cur.fetchall():
+                index = bisect.bisect_left(times, when)
+                nearest = min(rows[max(0, index - 1) : index + 1], key=lambda row: abs(row[0] - when))
+                if abs(nearest[0] - when) <= TYRE_TOLERANCE:
+                    updates.append((*nearest[1:], position_id))
+            if updates:
+                cur.executemany(
+                    "UPDATE positions SET tpms_pressure_fl = %s, tpms_pressure_fr = %s,"
+                    " tpms_pressure_rl = %s, tpms_pressure_rr = %s WHERE id = %s",
+                    updates,
                 )
-                """
-            )
-            cur.executemany(
-                "INSERT INTO xpengmate_tyres VALUES (%s,%s,%s,%s,%s)",
-                rows,
-            )
-            cur.execute(
-                """
-                UPDATE positions p SET
-                    tpms_pressure_fl = (
-                        SELECT t.fl FROM xpengmate_tyres t
-                        WHERE abs(extract(epoch FROM (t.recorded_at - p.date))) <= 3600
-                        ORDER BY abs(extract(epoch FROM (t.recorded_at - p.date)))
-                        LIMIT 1),
-                    tpms_pressure_fr = (
-                        SELECT t.fr FROM xpengmate_tyres t
-                        WHERE abs(extract(epoch FROM (t.recorded_at - p.date))) <= 3600
-                        ORDER BY abs(extract(epoch FROM (t.recorded_at - p.date)))
-                        LIMIT 1),
-                    tpms_pressure_rl = (
-                        SELECT t.rl FROM xpengmate_tyres t
-                        WHERE abs(extract(epoch FROM (t.recorded_at - p.date))) <= 3600
-                        ORDER BY abs(extract(epoch FROM (t.recorded_at - p.date)))
-                        LIMIT 1),
-                    tpms_pressure_rr = (
-                        SELECT t.rr FROM xpengmate_tyres t
-                        WHERE abs(extract(epoch FROM (t.recorded_at - p.date))) <= 3600
-                        ORDER BY abs(extract(epoch FROM (t.recorded_at - p.date)))
-                        LIMIT 1)
-                WHERE p.car_id = %s
-                """,
-                (self.car_id,),
-            )
-            updated = cur.rowcount
-        self.conn.commit()
-        _LOGGER.info("Attached tyre pressures to %d positions", updated)
-        return updated
+        _LOGGER.info("Attached tyre pressures to %d positions", len(updates))
 
-    def insert_states(self, intervals: list[tuple[dt.datetime, dt.datetime, str]]) -> int:
-        inserted = 0
-        with self.conn.cursor() as cur:
-            cur.execute(
-                "SELECT start_date, COALESCE(end_date, start_date) FROM states WHERE car_id = %s",
-                (self.car_id,),
-            )
-            existing = [(row[0], row[1]) for row in cur.fetchall()]
-            for start, end, state in intervals:
-                if end <= start:
-                    continue
-                # Spans share their boundary (online ends exactly where asleep
-                # starts), so only a strict overlap is an overlap.
-                if any(start < other_end and end > other_start for other_start, other_end in existing):
-                    continue
-                key = f"{self.vin}:{start.isoformat()}"
-                cur.execute(
-                    """
-                    INSERT INTO states (state, start_date, end_date, car_id)
-                    VALUES (%s,%s,%s,%s) RETURNING id
-                    """,
-                    (state, start, end, self.car_id),
-                )
-                state_id = int(cur.fetchone()[0])
-                self.remember("state", key, state_id)
-                existing.append((start, end))
-                inserted += 1
-        self.conn.commit()
-        _LOGGER.info("Imported %d states", inserted)
-        return inserted
+
+def _drive_records(trips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The columns of `drives` that the source delivers, per trip."""
+    records = []
+    for trip in trips:
+        start = naive_utc(trip.get("started_at"))
+        end = naive_utc(trip.get("ended_at"))
+        if start is None or end is None or end <= start:
+            continue
+        duration = as_int(trip.get("duration_seconds"))
+        records.append(
+            {
+                "start_date": start,
+                "end_date": end,
+                "distance": as_float(trip.get("distance_km")),
+                "duration_min": round(duration / 60) if duration else None,
+                "start_km": as_float(trip.get("odometer_start")),
+                "end_km": as_float(trip.get("odometer_end")),
+                "speed_max": as_int(trip.get("max_speed_kmh")),
+            }
+        )
+    return records
+
+
+def _charge_records(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The columns of `charging_processes` that the source delivers, per session."""
+    records = []
+    for session in sessions:
+        start = naive_utc(session.get("started_at"))
+        end = naive_utc(session.get("ended_at"))
+        if start is None or end is None:
+            continue
+        duration = as_int(session.get("duration_seconds"))
+        records.append(
+            {
+                "start_date": start,
+                "end_date": end,
+                "charge_energy_added": as_float(session.get("energy_dc_kwh")),
+                "charge_energy_used": as_float(session.get("energy_input_kwh")),
+                "start_battery_level": as_int(session.get("soc_start")),
+                "end_battery_level": as_int(session.get("soc_end")),
+                "duration_min": round(duration / 60) if duration else None,
+                "start_ideal_range_km": as_float(session.get("range_start_km")),
+                "end_ideal_range_km": as_float(session.get("range_end_km")),
+            }
+        )
+    return records
 
 
 def _interpolate_range(
@@ -671,11 +628,26 @@ def _interpolate_range(
 # -- geometry/time helpers -----------------------------------
 
 
-def _overlaps(start: dt.datetime, end: dt.datetime, windows: list[tuple]) -> bool:
-    for other_start, other_end in windows:
-        if start <= other_end and end >= other_start:
-            return True
-    return False
+def row_windows(cursor: Any, table: str, car_id: int) -> dict[int, Window]:
+    """The car's (start, end) by row id.
+
+    The app has at most one open row per car, its latest. So an open row lasts until the
+    car's next row, which shows that the app lost track of it, else until now.
+    """
+    cursor.execute(
+        f"SELECT id, start_date, end_date FROM {table} WHERE car_id = %s ORDER BY start_date, id", (car_id,)
+    )
+    rows = cursor.fetchall()
+    following = [row[1] for row in rows[1:]] + [dt.datetime.now(UTC).replace(tzinfo=None)]
+    return {
+        row_id: (start, end or max(start, next_start))
+        for (row_id, start, end), next_start in zip(rows, following)
+    }
+
+
+def _overlaps(start: dt.datetime, end: dt.datetime, windows: Iterable[Window]) -> bool:
+    """Whether the span shares time with a window; a shared boundary is no overlap."""
+    return any(start < other_end and end > other_start for other_start, other_end in windows)
 
 
 def _containing_drive(
@@ -779,43 +751,15 @@ def run(args: argparse.Namespace) -> int:
         return 2
 
     api = Evconduit(supabase_url, service_key)
+    trips = api.trips(vin)
+    sessions = api.charging_sessions(vin)
+    positions = api.positions(vin)
+    tyres = api.tyre_pressures(vin)
     store = Store(dsn, vin)
     try:
         store.prepare()
-        if args.enrich_only:
-            if not export_zip:
-                print("--enrich-only needs --export-zip / XPENG_EXPORT_ZIP", file=sys.stderr)
-                return 2
-            matched = export_enrich.enrich(store, export_enrich.resolve_zip(export_zip))
-            _LOGGER.info("Export joined onto %d positions", matched)
-            return 0
-        if not args.no_rebuild:
-            removed = store.forget(
-                ["charging_process", "drive", "position", "state"]
-            )
-            _LOGGER.info("Removed %d rows from the previous import", removed)
-
-        trips = api.trips(vin)
-        sessions = api.charging_sessions(vin)
-        positions = api.positions(vin)
-
-        live_drives = store.untracked_drives()
-        live_charges = store.untracked_charge_windows()
-        live_positions = store.untracked_position_dates()
-        if live_drives or live_charges or live_positions:
-            _LOGGER.info(
-                "Live logger coverage found: %d drives / %d charges / %d positions "
-                "left untouched",
-                len(live_drives),
-                len(live_charges),
-                len(live_positions),
-            )
-
-        drive_windows = store.insert_drives(trips, live_drives)
-        position_times = store.insert_positions(positions, drive_windows, live_positions)
-        created = store.insert_charging_processes(sessions, position_times, live_charges)
-        store.insert_charge_samples(created)
-        store.import_tyre_pressures(api.tyre_pressures(vin))
+        store.merge(trips, sessions, positions, tyres, derive_states(trips, sessions, positions))
+        store.conn.commit()
         if export_zip:
             matched = export_enrich.enrich(store, export_enrich.resolve_zip(export_zip))
             _LOGGER.info("Export joined onto %d positions", matched)
@@ -824,7 +768,6 @@ def run(args: argparse.Namespace) -> int:
                 "No XPENG export zip supplied; positions keep GPS only "
                 "(set XPENG_EXPORT_ZIP to fill battery/odometer/range)"
             )
-        store.insert_states(derive_states(trips, sessions, positions))
         _LOGGER.info("History import complete")
     finally:
         store.close()
@@ -841,16 +784,6 @@ def main(argv: list[str] | None = None) -> int:
         "--export-zip",
         default="",
         help="XPENG GDPR data export zip: fills SoC/odometer/range on positions",
-    )
-    parser.add_argument(
-        "--enrich-only",
-        action="store_true",
-        help="only join an export zip onto the already-imported positions",
-    )
-    parser.add_argument(
-        "--no-rebuild",
-        action="store_true",
-        help="keep this importer's previous rows instead of re-creating them",
     )
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args(argv)

@@ -32,6 +32,9 @@ class _Cursor:
     def execute(self, sql, params=()):
         self._cursor.execute(sql.replace("%s", "?"), params)
 
+    def executemany(self, sql, rows):
+        self._cursor.executemany(sql.replace("%s", "?"), rows)
+
     def fetchone(self):
         return self._cursor.fetchone()
 
@@ -53,6 +56,10 @@ class _Connection:
 
     def rollback(self):
         self.events.append("rollback")
+        self.db.rollback()
+
+    def close(self):
+        """Closing a psycopg connection rolls its open transaction back."""
         self.db.rollback()
 
 
@@ -125,6 +132,26 @@ class NearestPositionTest(unittest.TestCase):
         self.assertEqual(self.nearest((8, 50), (9, 5)), 2)
         self.assertEqual(self.nearest((14, 59)), 1)
         self.assertIsNone(self.nearest((2, 59), (15, 1)))
+
+
+class ExistingWindowsTest(unittest.TestCase):
+    def test_an_open_row_lasts_until_the_next_row_of_the_car_else_until_now(self):
+        with mock.patch.object(export_import, "Store", _Store):
+            importer = export_import.Importer("", "")
+        db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
+        importer.conn = _Connection(db)
+        db.execute(
+            "CREATE TABLE drives (id INTEGER PRIMARY KEY, car_id INTEGER, start_date TIMESTAMP, end_date TIMESTAMP)"
+        )
+        for row_id, start, end in ((1, 8, None), (2, 9, 10), (3, 11, None)):
+            db.execute(
+                "INSERT INTO drives VALUES (?, 1, ?, ?)",
+                (row_id, datetime(2026, 3, 5, start), end and datetime(2026, 3, 5, end)),
+            )
+        *closed, (live_id, start, end) = importer.existing_windows("drives")
+        self.assertEqual(closed, [(1, epoch(8), epoch(9)), (2, epoch(9), epoch(10))])
+        self.assertEqual((live_id, start), (3, epoch(11)))
+        self.assertAlmostEqual(end, datetime.now(timezone.utc).timestamp(), delta=60)
 
 
 class ImportedPhasesTest(unittest.TestCase):

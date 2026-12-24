@@ -45,7 +45,7 @@ import export_enrich
 import reconcile_drive_edges
 import repair_drive_gaps
 from export_parser import Charge, ExportData, MergedExport, Drive, parse_files, usable_zips
-from import_history import Store, naive_utc
+from import_history import Store, naive_utc, row_windows
 
 _LOGGER = logging.getLogger("xpengmate.export_import")
 
@@ -91,6 +91,10 @@ def _iso(epoch: int) -> str:
     return dt.datetime.fromtimestamp(epoch, dt.timezone.utc).isoformat()
 
 
+def _epoch(value: dt.datetime) -> int:
+    return round(value.replace(tzinfo=dt.timezone.utc).timestamp())
+
+
 def _km_covered(drive: Drive, kms: list[tuple[float, float]]) -> bool:
     if drive.odometer_start is None or drive.odometer_end is None:
         return False
@@ -124,15 +128,10 @@ class Importer:
     # -- schema / bookkeeping ---------------------------------
 
     def prepare(self) -> None:
-        # A session lock, so it outlasts the per-row commits; closing the connection releases it.
-        # It comes before the DDL: the repair job takes this lock before it touches the same tables.
-        with self.conn.cursor() as cur:
-            cur.execute("SELECT pg_advisory_lock(%s)", (repair_drive_gaps.DRIVES_LOCK_KEY,))
         self.store.prepare()
         with self.conn.cursor() as cur:
             cur.execute(SCHEMA)
             cur.execute(ADD_ENERGY_RULES_COLUMN)
-            cur.execute(repair_drive_gaps.SCHEMA)
             cur.execute(repair_drive_gaps.ADD_CONFIRMED_COLUMNS)
         self.conn.commit()
 
@@ -202,19 +201,12 @@ class Importer:
 
     # -- existing coverage ------------------------------------
 
-    def existing_windows(self, table: str, start_column: str = "start_date") -> list[tuple[int, int, int]]:
+    def existing_windows(self, table: str) -> list[tuple[int, int, int]]:
         with self.conn.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT id,
-                       extract(epoch FROM {start_column})::bigint,
-                       COALESCE(extract(epoch FROM end_date)::bigint, extract(epoch FROM {start_column})::bigint)
-                FROM {table}
-                WHERE car_id = %s
-                """,
-                (self.store.car_id,),
-            )
-            return [(int(row[0]), int(row[1]), int(row[2])) for row in cur.fetchall()]
+            return [
+                (row_id, _epoch(start), _epoch(end))
+                for row_id, (start, end) in row_windows(cur, table, self.store.car_id).items()
+            ]
 
     def tracked_export_ids(self, kind: str) -> dict[int, str]:
         with self.conn.cursor() as cur:
