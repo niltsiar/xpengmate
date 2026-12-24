@@ -48,11 +48,18 @@ ODOMETER_STEP_KM = 0.1
 #: climate, or the BMS rebalancing); smaller drift is noise.
 BATTERY_STEP_PERCENT = 1.0
 
-ASLEEP_STATES = {"silent", "asleep", "sleeping", "sleep"}
+#: How long the last decision holds without a usable answer from Home Assistant.
+#: Longer than a restart of Home Assistant; after it the relay uses the age of
+#: the telemetry instead.
+DEFAULT_MAX_SILENCE_SECONDS = 600.0
+
+# Escalated: silent for so long that the integration asked the car for an upload.
+ASLEEP_STATES = {"silent", "escalated", "asleep", "sleeping", "sleep"}
 AWAKE_STATES = {"active"}
 # Parked / Reconnecting / unavailable: a passive poll or a transient socket
 # problem says nothing about the car being awake, so keep the last decision.
 NEUTRAL_STATES = {"parked", "reconnecting", "unavailable", "unknown", "off"}
+NO_ANSWER_STATES = {"unavailable", "unknown"}
 
 
 def sibling_entity(entity_id: str, suffix: str) -> str:
@@ -80,6 +87,7 @@ class SleepStatus:
         ttl: float = DEFAULT_TTL_SECONDS,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         awake_hold: float = DEFAULT_AWAKE_HOLD_SECONDS,
+        max_silence: float = DEFAULT_MAX_SILENCE_SECONDS,
         odometer_entity: str = "",
         battery_entity: str = "",
     ) -> None:
@@ -105,6 +113,9 @@ class SleepStatus:
         self._error: str | None = None
         self.raw_status: str | None = None
         self._asleep: bool | None = None
+        self._max_silence = max_silence
+        self._answered_at = time.monotonic()
+        self._refused = False
 
     @property
     def enabled(self) -> bool:
@@ -112,6 +123,9 @@ class SleepStatus:
 
     @property
     def is_asleep(self) -> bool | None:
+        """The last decision, or None when Home Assistant gave no usable answer for too long."""
+        if time.monotonic() - self._answered_at > self._max_silence:
+            return None
         return self._asleep
 
     @property
@@ -134,7 +148,9 @@ class SleepStatus:
         """Refresh (at most every ``ttl`` seconds) and return the mapped state."""
         if not self.enabled:
             return None
-        if (time.monotonic() - self._fetched_at) < self._ttl:
+        # Home Assistant can ban an address that repeats a refused token. A new
+        # token restarts the engine.
+        if self._refused or (time.monotonic() - self._fetched_at) < self._ttl:
             return self.raw_status
         if self._session is None:
             await self.async_start()
@@ -146,19 +162,31 @@ class SleepStatus:
                 url, headers={"Authorization": f"Bearer {self._token}"}
             ) as response:
                 if response.status != 200:
-                    self._error = f"HTTP {response.status}"
+                    self._note_failure(f"HTTP {response.status}")
+                    if response.status == 401:
+                        self._refused = True
+                        _LOGGER.error(
+                            "Home Assistant refused the sleep status token: not asked again until a restart"
+                        )
                     return self.raw_status
                 payload: Any = await response.json()
         except Exception as exc:  # noqa: BLE001 - an outage must not break the relay
-            self._error = str(exc)
+            self._note_failure(str(exc))
             return self.raw_status
         value = str(payload.get("state") or "").strip().lower()
+        if value not in NO_ANSWER_STATES:
+            self._answered_at = time.monotonic()
         self.raw_status = value
         self._fetched_at = time.monotonic()
         self._error = None
         await self._async_check_telemetry()
         self._apply(value)
         return self.raw_status
+
+    def _note_failure(self, error: str) -> None:
+        if error != self._error:
+            _LOGGER.warning("sleep status %s cannot be read: %s", self.entity_id, error)
+        self._error = error
 
     async def _async_check_telemetry(self) -> None:
         """Treat a moving odometer or battery as the car being awake.
