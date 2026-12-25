@@ -9,6 +9,8 @@ deleteDatasources:
 
 datasources:
   # The uid stays `TeslaMate`: every dashboard panel references it.
+  # No `version` here: with one, Grafana ignores a new user or password after
+  # its second start.
   - name: XpengMate
     uid: TeslaMate
     type: postgres
@@ -24,5 +26,4 @@ datasources:
       postgresVersion: 1500
       sslmode: $DATABASE_SSL_MODE
       database: $DATABASE_NAME
-    version: 1
     editable: true
