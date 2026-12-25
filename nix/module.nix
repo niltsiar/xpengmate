@@ -465,7 +465,6 @@ in
                 sslmode = "disable";
                 database = cfg.postgres.database;
               };
-              version = 1;
               editable = true;
             }
           ];
