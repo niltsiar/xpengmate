@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.6.4] - 2026-12-25
+
+Installs that you upgraded to 4.6.2 or 4.6.3 now get the read-only database user in Grafana.
+
+### Before you upgrade
+
+- If you skipped the steps of 4.6.2, do them first: `GRAFANA_DATABASE_PASS` in `.env`, and with your own compose file the new user and password for Grafana
+- Grafana now takes the data source from the environment at each start. A change that you made to it on the Grafana page is lost at the next start
+
+### Security
+
+- fix: a Grafana that had started twice before the upgrade kept its old data source, so it still used the owner of the database, a superuser. It also ignored a new `DATABASE_PASS`. To check, run `SELECT current_user` in Explore of Grafana: the answer must be `xpengmate_grafana`
+
 ## [4.6.3] - 2026-12-24
 
 The history sync keeps your data, the Home Assistant source records charges, and the direct XPENG source is gone.
