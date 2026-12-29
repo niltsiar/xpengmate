@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.6.5] - 2026-12-29
+
+The Erlang node of the app no longer listens on the network.
+
+### Security
+
+- sec(docker): the Erlang node of the app and epmd, its name server, listen on loopback only. Before, another container in the same Docker network could connect to them, and with `RELEASE_COOKIE` it could run code in the app. `docker exec xpengmate bin/teslamate rpc` works as before. You change nothing, also with your own compose file (TeslaMate #6138 - @JakobLichterfeld)
+- sec(nix): the same for the NixOS module, where other hosts could connect (TeslaMate #6137 - @JakobLichterfeld)
+
 ## [4.6.4] - 2026-12-25
 
 Installs that you upgraded to 4.6.2 or 4.6.3 now get the read-only database user in Grafana.
