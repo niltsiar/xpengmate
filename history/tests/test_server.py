@@ -773,12 +773,15 @@ def _capacity_db():
             rated_battery_range_km REAL, ideal_battery_range_km REAL);
         CREATE TABLE charging_processes (
             id INTEGER PRIMARY KEY, car_id INTEGER, end_date TIMESTAMP, charge_energy_added REAL,
-            charge_energy_used REAL, start_battery_level INTEGER, end_battery_level INTEGER);
+            charge_energy_used REAL, start_battery_level INTEGER, end_battery_level INTEGER,
+            start_date TIMESTAMP, start_rated_range_km REAL, start_ideal_range_km REAL);
+        CREATE TABLE charges (charging_process_id INTEGER, date TIMESTAMP, charge_energy_added REAL);
+        CREATE TABLE drives (car_id INTEGER, end_date TIMESTAMP);
         CREATE TABLE xpengmate_charge_energy_job (created_at TIMESTAMP NOT NULL);
         INSERT INTO cars VALUES (1, 'TESTVIN0000000001', 0.5, NULL), (2, 'TESTVIN0000000002', 0.5, NULL);
         INSERT INTO settings VALUES ('rated');
         INSERT INTO xpengmate_charge_energy_job VALUES ('2026-03-01 00:00:00');
-        INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50);
+        INSERT INTO charging_processes VALUES (1, 1, '2026-03-10 11:00:00', 26.6, 24.0, 40, 50, '2026-03-10 10:00:00', 180, 180);
         INSERT INTO xpengmate_battery VALUES (2, 70.0, 'setting', '2026-03-01 00:00:00');
         """
     )
@@ -852,7 +855,7 @@ class SplitChargeEnergyLoopTest(unittest.TestCase):
         self.split(None)
         (served_since,) = self.db.execute("SELECT created_at FROM xpengmate_charge_energy_job").fetchone()
         self.db.execute(
-            "INSERT INTO charging_processes VALUES (2, 1, ?, 26.6, 24.0, 40, 50)", (served_since,)
+            "INSERT INTO charging_processes VALUES (2, 1, ?, 26.6, 24.0, 40, 50, ?, 180, 180)", (served_since, served_since)
         )
         self.split("80")
         self.assertEqual(
