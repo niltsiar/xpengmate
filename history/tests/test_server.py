@@ -477,6 +477,21 @@ class RefusedHomeAssistantTokenTest(_ServerCase):
             self.assertEqual((passes, await self.repair(), await self.backfill()), (2, 0, 0))
         self.assertEqual(len(logs.records), 1)
 
+    async def price(self, *results):
+        """Run the charge prices until the token is refused; returns the ``since`` of each pass."""
+        with mock.patch.object(server, "PRICE_INTERVAL", 0), \
+                mock.patch.object(server.charge_prices, "run", side_effect=results) as run:
+            async with asyncio.timeout(5):
+                await self.service._price_charges_forever({})
+        return [call.args[3] for call in run.call_args_list]
+
+    async def test_the_charge_prices_look_at_all_charges_until_one_pass_works(self):
+        with self.assertLogs("xpengmate.history.server", "WARNING"):
+            since = await self.price(OSError("down"), 3, 0, server.charge_prices.TokenRefused())
+            self.assertEqual(since[:2], [None, None])
+            self.assertTrue(all(since[2:]))
+            self.assertEqual((await self.price(), await self.repair()), ([], 0))
+
     async def test_a_token_refused_in_the_temperature_backfill_is_not_sent_again(self):
         with self.assertLogs("xpengmate.history.server", "ERROR") as logs:
             started = await self.backfill(server.backfill_temperatures.TOKEN_REFUSED_EXIT)

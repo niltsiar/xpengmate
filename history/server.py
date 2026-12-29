@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ import psycopg
 
 import backfill_temperatures
 import battery
+import charge_prices
 import export_enrich
 import export_import
 import export_parser
@@ -61,6 +62,9 @@ UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
 CAPACITY_INTERVAL = 600
+PRICE_INTERVAL = 600
+#: After the first pass, a pass looks only at charges that ended in this time.
+PRICE_LOOKBACK = timedelta(days=2)
 
 MAX_EXPORT_BYTES = 512 * 1024 * 1024
 
@@ -269,6 +273,7 @@ class HistoryService:
         self._uploading = False
         self._orphan_task: asyncio.Task[Any] | None = None
         self._repair_task: asyncio.Task[Any] | None = None
+        self._price_task: asyncio.Task[Any] | None = None
         self._capacity_task: asyncio.Task[Any] | None = None
         self._capacity_lock = threading.Lock()
         self._usable_unset_logged = False
@@ -302,6 +307,10 @@ class HistoryService:
                 self._repair_task = asyncio.create_task(
                     self._repair_drive_gaps_forever(repair_settings)
                 )
+        if DATABASE_URL:
+            price_settings = charge_prices.settings_from_env(os.environ)
+            if price_settings is not None:
+                self._price_task = asyncio.create_task(self._price_charges_forever(price_settings))
 
     async def stop(self) -> None:
         if self._task is not None:
@@ -312,6 +321,8 @@ class HistoryService:
             self._orphan_task.cancel()
         if self._repair_task is not None:
             self._repair_task.cancel()
+        if self._price_task is not None:
+            self._price_task.cancel()
         if self._capacity_task is not None:
             self._capacity_task.cancel()
         if self._session is not None:
@@ -421,8 +432,8 @@ class HistoryService:
         if not self._ha_token_refused:
             self._ha_token_refused = True
             _LOGGER.error(
-                "Home Assistant refused XPENG_HA_TOKEN: the drive gap repair and the temperature backfill"
-                " are off until the history service restarts with a valid token"
+                "Home Assistant refused XPENG_HA_TOKEN: the drive gap repair, the temperature backfill"
+                " and the charge prices are off until the history service restarts with a valid token"
             )
 
     async def _repair_drive_gaps_forever(self, repair_settings: dict[str, str]) -> None:
@@ -440,6 +451,26 @@ class HistoryService:
             except Exception:  # noqa: BLE001 - the database or Home Assistant may be down
                 _LOGGER.warning("repairing drive gaps failed", exc_info=True)
             await asyncio.sleep(DRIVE_REPAIR_INTERVAL)
+
+    async def _price_charges_forever(self, price_settings: dict[str, str]) -> None:
+        since: datetime | None = None
+        while not self._ha_token_refused:
+            started = datetime.now(timezone.utc).replace(tzinfo=None)
+            try:
+                await asyncio.to_thread(
+                    charge_prices.run,
+                    DATABASE_URL,
+                    price_settings,
+                    str(self.settings.get("vin") or ""),
+                    since,
+                )
+                since = started - PRICE_LOOKBACK
+            except charge_prices.TokenRefused:
+                self._stop_using_ha_token()
+                return
+            except Exception:  # noqa: BLE001 - the database or Home Assistant may be down
+                _LOGGER.warning("pricing charges failed", exc_info=True)
+            await asyncio.sleep(PRICE_INTERVAL)
 
     # -- handlers ---------------------------------------------
 
