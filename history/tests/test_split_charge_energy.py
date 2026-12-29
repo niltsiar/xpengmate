@@ -58,17 +58,32 @@ class SplitChargeEnergyTest(unittest.TestCase):
         self.db.execute(
             "CREATE TABLE charging_processes (id INTEGER PRIMARY KEY, car_id INTEGER,"
             " end_date TIMESTAMP, charge_energy_added REAL, charge_energy_used REAL,"
-            " start_battery_level INTEGER, end_battery_level INTEGER)"
+            " start_battery_level INTEGER, end_battery_level INTEGER, start_date TIMESTAMP,"
+            " start_rated_range_km REAL, start_ideal_range_km REAL)"
         )
+        self.db.execute("CREATE TABLE charges (charging_process_id INTEGER, date TIMESTAMP, charge_energy_added REAL)")
+        self.db.execute("CREATE TABLE positions (car_id INTEGER, date TIMESTAMP, battery_level INTEGER,"
+                        " rated_battery_range_km REAL, ideal_battery_range_km REAL)")
+        self.db.execute("CREATE TABLE drives (car_id INTEGER, end_date TIMESTAMP)")
         self.cursor = _PsycopgStyleCursor(self.db.cursor())
         # The first run creates the job table, and only later charges count.
         splitter.split_charge_energy(self.cursor, 1, USABLE_KWH, NOW - timedelta(days=1))
 
     def process(self, pid, added, used, start, end, ended=NOW - timedelta(hours=1), car=1):
         self.db.execute(
-            "INSERT INTO charging_processes VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (pid, car, ended, added, used, start, end),
+            "INSERT INTO charging_processes VALUES (?, ?, ?, ?, ?, ?, ?, ?, 300, 310)",
+            (pid, car, ended, added, used, start, end, (ended or NOW) - timedelta(hours=1)),
         )
+
+    def levels(self, *levels):
+        """Battery levels of the car, one per minute, up to the start of the default process."""
+        for minutes, level in enumerate(reversed(levels), 1):
+            self.db.execute("INSERT INTO positions VALUES (1, ?, ?, ?, ?)",
+                            (NOW - timedelta(hours=2, minutes=minutes), level, level * 4, level * 5))
+
+    def counters(self, pid, *values):
+        for minutes, value in enumerate(values):
+            self.db.execute("INSERT INTO charges VALUES (?, ?, ?)", (pid, NOW - timedelta(minutes=120 - minutes), value))
 
     def row(self, pid):
         return self.db.execute(
@@ -83,6 +98,36 @@ class SplitChargeEnergyTest(unittest.TestCase):
         return self.db.execute(
             "SELECT usable_kwh FROM xpengmate_charge_energy_fixes WHERE charging_process_id = ?", (pid,)
         ).fetchone()[0]
+
+    def test_a_charge_reported_late_starts_at_the_battery_level_before_it(self):
+        self.process(1, 20.0, None, 40, 70, ended=NOW - timedelta(hours=2, minutes=4, seconds=30))
+        self.levels(30, 50, 54, 55, 65)  # 30 % is from before process 1, 50 % from the drive that ends at 54 %
+        self.db.execute("INSERT INTO drives VALUES (1, ?)", (NOW - timedelta(hours=2, minutes=3),))
+        self.process(2, 18.4, None, 65, 73)
+        self.counters(2, 0, 0, 9.9, 10.0)
+        self.run_job()
+        self.assertEqual(self.row(2), (16.62, 18.4))
+        start = self.db.execute("SELECT start_battery_level, start_rated_range_km, start_ideal_range_km"
+                                " FROM charging_processes WHERE id = 2").fetchone()
+        self.assertEqual(start, (54, 216, 270))
+
+    def test_a_fast_charge_keeps_its_battery_level_after_a_drive_that_recovered_energy(self):
+        self.process(1, 20.0, None, 40, 70, ended=NOW - timedelta(hours=3))
+        self.levels(30, 38)
+        self.db.execute("INSERT INTO drives VALUES (1, ?)", (NOW - timedelta(hours=2, minutes=1),))
+        self.process(2, 40.0, None, 38, 80)
+        self.counters(2, 0, 0.9, 1.8)
+        self.run_job()
+        self.assertEqual(self.row(2), (36.75, 40.0))
+
+    def test_a_charge_that_starts_at_its_own_counter_keeps_its_battery_level(self):
+        self.process(1, 20.0, None, 40, 70, ended=NOW - timedelta(hours=2, minutes=4, seconds=30))
+        self.levels(54, 55, 65)
+        for pid, counters in ((2, (0, 0.1, 0.2)), (3, (9.9, 10.5))):
+            self.process(pid, 7.0, None, 65, 73)
+            self.counters(pid, *counters)
+        self.run_job()
+        self.assertEqual((self.row(2), self.row(3)), ((7.0, 7.0), (7.0, 7.0)))
 
     def test_the_cars_value_becomes_energy_used_and_the_levels_give_energy_added(self):
         self.process(1, 26.6, 24.0, 40, 50)

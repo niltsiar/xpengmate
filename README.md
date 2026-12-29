@@ -527,7 +527,9 @@ These follow from what XPENG exposes, not from how the fork is wired:
 * **Charge energy**: "used" is the car's own session energy at its inlet. "Added" is
   estimated from the battery levels and the usable capacity by the history service.
   A charge imported from an export or from the XPENG history keeps the measured
-  energies it was imported with.
+  energies it was imported with. When the car reports a charge late, the energy
+  before the report still counts, but the start time is that of the report. The
+  engine must have seen a drive or a charge since its last restart for this.
 * **Outside temperature** without a configured sensor is the weather at the car,
   not an ambient sensor reading.
 * **Drive power** is `0` while driving (XPENG does not expose motor power to the

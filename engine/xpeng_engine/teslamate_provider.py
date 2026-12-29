@@ -89,6 +89,8 @@ HEARTBEAT_SECONDS = 15.0
 #: while power keeps flowing; ending a TeslaMate session on that blip would
 #: split one charge into two.
 CHARGING_GRACE_SECONDS = 120.0
+#: A car that moved this far was unplugged, so its session counter starts again.
+DROVE_KM = 1.0
 
 # ── source protocol (Home Assistant in production, a list in tests) ─────────
 
@@ -146,6 +148,12 @@ class _CarState:
     session_capacity_kwh: float | None = None
     range_added_miles: float | None = None
     seen_charge_session: bool = False
+    # The last session counter of a charge, 0 after a drive, None until the engine has seen either.
+    counter_kwh: float | None = None
+    counter_odometer_km: float | None = None
+    # The counter before this charge, and the time of the car's data that it is sent with.
+    counter_before_kwh: float | None = None
+    counter_before_ms: int | None = None
 
     @classmethod
     def for_vin(cls, vin: str) -> "_CarState":
@@ -366,6 +374,12 @@ class TeslaMateProvider:
             return False
         now = snapshot.now_ms / 1000.0
         raw = snapshot.raw or {}
+        odometer_km = as_float(dig(raw, "instant", "odometer", "total_mileage"))
+        if odometer_km is not None:
+            if car.counter_odometer_km is None:
+                car.counter_odometer_km = odometer_km
+            elif odometer_km - car.counter_odometer_km >= DROVE_KM:
+                car.counter_kwh, car.counter_odometer_km = 0.0, odometer_km
         evidence = is_charging(raw)
         if evidence:
             car.last_charge_evidence = now
@@ -392,6 +406,8 @@ class TeslaMateProvider:
             car.charging = True
             car.seen_charge_session = True
             car.charge_start_range_miles = range_miles
+            car.counter_before_kwh = car.counter_kwh
+            car.counter_before_ms = None
             car.energy_added_kwh = None
             car.session_capacity_kwh = None
             car.range_added_miles = 0.0
@@ -404,6 +420,11 @@ class TeslaMateProvider:
             car.charge_start_range_miles = range_miles
         if car.session_capacity_kwh is not None:
             car.energy_added_kwh = round(car.session_capacity_kwh, 2)
+            # The counter reads 0 while the car does not charge, also when it goes on later.
+            if car.energy_added_kwh > 0:
+                car.counter_kwh = car.energy_added_kwh
+                if odometer_km is not None:
+                    car.counter_odometer_km = odometer_km
         if range_miles is not None and car.charge_start_range_miles is not None:
             car.range_added_miles = round(
                 max(0.0, range_miles - car.charge_start_range_miles), 1
@@ -527,6 +548,16 @@ class TeslaMateProvider:
         if position(snapshot) is None:
             return _unavailable()
         energy, range_added = self._session_values(snapshot)
+        car = self._cars[snapshot.vin]
+        if snapshot.force_charging and energy is not None and car.counter_before_kwh is not None:
+            # TeslaMate counts from the first value of a charge. A car that was silent reports its charge
+            # late, so that value is the counter before the charge, or 0 when the counter restarted.
+            # Polls of one frame have one date in TeslaMate, so they all get it.
+            if car.counter_before_ms in (None, snapshot.data_ms):
+                car.counter_before_ms = snapshot.data_ms
+                energy = car.counter_before_kwh if car.counter_before_kwh <= energy else 0.0
+            else:
+                car.counter_before_kwh = None
         vehicle = build_vehicle_data(
             snapshot,
             state=state,

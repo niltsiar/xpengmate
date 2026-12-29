@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.6.7] - 2026-12-29
+
+A charge that the car reports late keeps all its energy.
+
+### Charges
+
+- fix: a car that is silent when a charge starts reports it minutes or hours later. The charge then lost the energy before that report, in the energy used, the energy added and the cost. Now it starts at the value that the car's session counter had before the charge, and at the battery level and range before it. Its start time stays the time of the report. After a restart, the engine knows that value only once it has seen a drive of 1 km or a charge: a charge before that counts from the report, as before. Charges that are already recorded do not change
+
 ## [4.6.6] - 2026-12-29
 
 The cost of a home charge can follow your tariff and your solar energy.

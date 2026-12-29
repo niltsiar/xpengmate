@@ -15,6 +15,10 @@ For each completed charging process of the car that this job has not handled:
 * without one: ``charge_energy_added`` takes the battery-level estimate and
   ``charge_energy_used`` (TeslaMate's own V x I integration) stays.
 
+A car that was silent reports its charge late: the engine then starts the charge at 0,
+and the next value jumps. Such a process also gets its battery level and ranges at the
+start from before the charge.
+
 A process imported from an export or from the XPENG history (``xpengmate_import``)
 already holds the battery energy in ``charge_energy_added`` and the inlet energy in
 ``charge_energy_used``. It is left out while it has a ``charge_energy_added``.
@@ -62,6 +66,8 @@ SCHEMA = (
 
 #: A handled process is split again when the capacity moves by more than this share.
 RESPLIT_TOLERANCE = 0.01
+#: A charge that starts with a larger step of the counter was reported late.
+LATE_START_KWH = 0.5
 
 
 def parse_usable_kwh(value: Any) -> float | None:
@@ -91,6 +97,29 @@ def _first(cursor: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
     cursor.execute(sql, params)
     row = cursor.fetchone()
     return row[0] if row else None
+
+
+def _battery_before(cursor: Any, car_id: int, process_id: int, start: datetime) -> dict[str, Any]:
+    """For a charge that was reported late, the lowest battery since the drive or charge before it."""
+    cursor.execute(
+        "SELECT DISTINCT charge_energy_added FROM charges"
+        " WHERE charging_process_id = %s AND charge_energy_added IS NOT NULL ORDER BY charge_energy_added LIMIT 2",
+        (process_id,),
+    )
+    counters = [row[0] for row in cursor.fetchall()]
+    if len(counters) < 2 or counters[0] != 0 or counters[1] <= LATE_START_KWH:
+        return {}
+    cursor.execute(
+        "SELECT battery_level, rated_battery_range_km, ideal_battery_range_km FROM positions p"
+        " WHERE car_id = %s AND battery_level IS NOT NULL AND date < %s"
+        " AND date >= (SELECT max(end_date) FROM charging_processes WHERE car_id = %s AND end_date <= %s)"
+        " AND NOT EXISTS (SELECT 1 FROM drives d WHERE d.car_id = p.car_id AND d.end_date > p.date AND d.end_date <= %s)"
+        " ORDER BY battery_level, date DESC LIMIT 1",
+        (car_id, start, car_id, start, start),
+    )
+    row = cursor.fetchone() or ()
+    columns = ("start_battery_level", "start_rated_range_km", "start_ideal_range_km")
+    return {column: value for column, value in zip(columns, row) if value is not None}
 
 
 def start_job(cursor: Any, now: datetime) -> datetime:
@@ -140,7 +169,7 @@ def split_charge_energy(
             (usable_kwh, process_id),
         )
     cursor.execute(
-        "SELECT id, charge_energy_added, start_battery_level, end_battery_level"
+        "SELECT id, start_date, charge_energy_added, start_battery_level, end_battery_level"
         " FROM charging_processes p"
         " WHERE car_id = %s AND end_date IS NOT NULL AND end_date >= %s"
         " AND NOT EXISTS (SELECT 1 FROM xpengmate_charge_energy_fixes f"
@@ -150,8 +179,12 @@ def split_charge_energy(
         " ORDER BY id",
         (car_id, since),
     )
-    for process_id, car_value, start_level, end_level in cursor.fetchall():
+    for process_id, start, car_value, start_level, end_level in cursor.fetchall():
         fields: dict[str, Any] = {}
+        before = _battery_before(cursor, car_id, process_id, start)
+        if before and start_level is not None and before["start_battery_level"] < start_level:
+            fields.update(before)
+            start_level = before["start_battery_level"]
         estimate = soc_energy_kwh(start_level, end_level, usable_kwh)
         if car_value is not None:
             fields["charge_energy_used"] = car_value
