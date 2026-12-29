@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.6.6] - 2026-12-29
+
+The cost of a home charge can follow your tariff and your solar energy.
+
+### Before you upgrade
+
+- Nothing changes until you set the two new variables. With your own compose file, give them to the history service
+- To use it, set `XPENG_PRICE_ENTITY` and `XPENG_PRICE_GEOFENCE`, and look at the new costs first: `docker compose run --rm history python charge_prices.py --dry-run`
+
+### Charge prices
+
+- feat: the history service can take the price of the charges at one geofence from a price sensor of Home Assistant, not from the fixed price of the geofence. It uses the hourly statistics of the sensor, so it also corrects older charges as far back as they go. A cost that you typed stays when it differs by more than 10% from the cost at the fixed price. See "Charge prices from Home Assistant" in the README
+
 ## [4.6.5] - 2026-12-29
 
 The Erlang node of the app no longer listens on the network.

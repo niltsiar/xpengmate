@@ -336,11 +336,23 @@ Home Assistant instead. Set these in `.env`, with `XPENG_HA_URL` and
 - `XPENG_PRICE_GEOFENCE`: the name of the geofence where you charge at home. It
   needs a price per kWh.
 
-About an hour after a charge ends, its cost becomes the average price of the
-sensor during the charge, times the energy, plus the session fee. At the first
-start, the service also does this for older charges, as far back as the statistics
-go. A charge without statistics keeps the fixed price. A cost that you typed stays
-when it differs by more than 5% (and 0.02) from the cost at the fixed price.
+See the new costs first. After you set the variables and before you restart the
+service, this prints them and changes no cost:
+
+```bash
+docker compose run --rm history python charge_prices.py --dry-run
+```
+
+Within about two hours after a charge ends, its cost becomes the average price of
+the sensor during the charge, times the energy, plus the session fee. The service
+also does this for older charges, as far back as the statistics go. A charge
+without statistics keeps the fixed price. The average is by time, so it is less
+exact for a charge with long pauses.
+
+A cost that you typed stays when it differs by more than 10% (and 0.02) from the
+cost at the fixed price. The service finds the charges to price by that fixed
+price, so keep the price of the geofence as it was when you turn this on. When you
+correct the sensor and its statistics, the costs that came from it follow.
 
 A plain tariff sensor counts your own solar energy at the price of the grid. If
 you charge from solar, use a sensor that includes it, such as a template sensor:
@@ -361,8 +373,7 @@ template:
               + (1 - share) * states('sensor.feed_in_tariff') | float) | round(5) }}
 ```
 
-`sensor.grid_power` is positive when you buy energy. See the costs first, with no
-change: `docker exec xpengmate_history_1 python charge_prices.py --dry-run`.
+`sensor.grid_power` is positive when you buy energy.
 
 ## Outside temperature
 

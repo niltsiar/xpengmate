@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +62,10 @@ UPLOAD_TOKEN = os.environ.get("XPENGMATE_HISTORY_UPLOAD_TOKEN", "")
 ORPHAN_CLOSE_INTERVAL = float(os.environ.get("HISTORY_ORPHAN_CLOSE_INTERVAL_SECONDS", "600"))
 DRIVE_REPAIR_INTERVAL = float(os.environ.get("HISTORY_DRIVE_REPAIR_INTERVAL_SECONDS", "600"))
 CAPACITY_INTERVAL = 600
-PRICE_INTERVAL = 600
-#: After the first pass, a pass looks only at charges that ended in this time.
-PRICE_LOOKBACK = timedelta(days=2)
+#: The statistics of Home Assistant are hourly.
+PRICE_INTERVAL = 3600
+#: The drive gap repair starts first, so a refused token is sent only once.
+PRICE_START_DELAY = 60
 
 MAX_EXPORT_BYTES = 512 * 1024 * 1024
 
@@ -453,18 +454,15 @@ class HistoryService:
             await asyncio.sleep(DRIVE_REPAIR_INTERVAL)
 
     async def _price_charges_forever(self, price_settings: dict[str, str]) -> None:
-        since: datetime | None = None
+        await asyncio.sleep(PRICE_START_DELAY)
         while not self._ha_token_refused:
-            started = datetime.now(timezone.utc).replace(tzinfo=None)
             try:
                 await asyncio.to_thread(
                     charge_prices.run,
                     DATABASE_URL,
                     price_settings,
                     str(self.settings.get("vin") or ""),
-                    since,
                 )
-                since = started - PRICE_LOOKBACK
             except charge_prices.TokenRefused:
                 self._stop_using_ha_token()
                 return

@@ -4,8 +4,9 @@ The live app prices a charge with the fixed price of its geofence. For a tariff 
 solar energy, this service replaces that cost. The new price per kWh is the average of the sensor over
 the charge, from the hourly statistics that Home Assistant keeps without an end date.
 
-Only a cost that the fixed price gave is replaced: see ``FIXED_TOLERANCE``. A charge with an hour that
-has no statistics yet keeps its cost, and a later pass tries it again.
+A cost is replaced when the fixed price gave it (see ``FIXED_TOLERANCE``) or when this service wrote it
+(``xpengmate_charge_prices``), so a corrected sensor or energy also corrects the cost. Any other cost
+was typed and stays. A charge with an hour that has no statistics yet keeps its cost until a later pass.
 
     python charge_prices.py [--dry-run]
 """
@@ -30,9 +31,16 @@ from repair_drive_gaps import TokenRefused, find_car
 _LOGGER = logging.getLogger("xpengmate.history.charge_prices")
 
 HOUR = timedelta(hours=1)
-#: The energy of a charge can get a small correction after the live app priced it.
-FIXED_TOLERANCE = Decimal("0.05")
+#: The split of the charge energy can change the energy after the live app priced it.
+FIXED_TOLERANCE = Decimal("0.10")
 FIXED_TOLERANCE_MIN = Decimal("0.02")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS xpengmate_charge_prices (
+    charging_process_id integer PRIMARY KEY REFERENCES charging_processes(id) ON DELETE CASCADE,
+    cost numeric NOT NULL
+)
+"""
 
 
 def settings_from_env(environ: Any) -> dict[str, str] | None:
@@ -71,23 +79,21 @@ def is_fixed_cost(cost: Any, fixed: Decimal | None) -> bool:
     return abs(Decimal(str(cost)) - fixed) <= max(FIXED_TOLERANCE_MIN, FIXED_TOLERANCE * fixed)
 
 
-def fixed_price_charges(
-    cursor: Any, car_id: int, geofence: str, since: datetime | None
-) -> list[dict[str, Any]]:
-    """Closed charges at the geofence that ended after ``since`` and have no cost or the fixed one."""
+def charges_to_price(cursor: Any, car_id: int, geofence: str) -> list[dict[str, Any]]:
+    """Closed charges at the geofence whose cost nobody typed."""
     cursor.execute(
         "SELECT cp.id, cp.start_date, cp.end_date, cp.cost, cp.charge_energy_used, cp.charge_energy_added,"
-        " g.cost_per_unit, g.session_fee"
+        " g.cost_per_unit, g.session_fee, w.cost"
         " FROM charging_processes cp JOIN geofences g ON g.id = cp.geofence_id"
+        " LEFT JOIN xpengmate_charge_prices w ON w.charging_process_id = cp.id"
         " WHERE cp.car_id = %s AND cp.end_date IS NOT NULL AND g.name = %s AND g.billing_type = 'per_kwh'"
         " ORDER BY cp.start_date",
         (car_id, geofence),
     )
     charges = []
-    for charge_id, start, end, cost, used, added, per_kwh, fee in cursor.fetchall():
-        if since is not None and end < since:
-            continue
-        if is_fixed_cost(cost, charge_cost("per_kwh", per_kwh, fee, used, added, None)):
+    for charge_id, start, end, cost, used, added, per_kwh, fee, written in cursor.fetchall():
+        fixed = charge_cost("per_kwh", per_kwh, fee, used, added, None)
+        if is_fixed_cost(cost, fixed) or cost == written:
             charges.append({"id": charge_id, "start": start, "end": end, "cost": cost,
                             "used": used, "added": added, "fee": fee})
     return charges
@@ -111,25 +117,29 @@ def price_charges(cursor: Any, charges: list[dict[str, Any]], prices: dict[datet
             (cost, charge["id"]) if old is None else (cost, charge["id"], old),
         )
         if cursor.rowcount:
+            cursor.execute(
+                "INSERT INTO xpengmate_charge_prices (charging_process_id, cost) VALUES (%s, %s)"
+                " ON CONFLICT (charging_process_id) DO UPDATE SET cost = excluded.cost",
+                (charge["id"], cost),
+            )
             _LOGGER.info("charge %s: cost %s -> %s, %.4f per kWh", charge["id"], old, cost, price)
             written += 1
     return written
 
 
-def run(
-    dsn: str, settings: dict[str, str], vin: str, since: datetime | None = None, dry_run: bool = False
-) -> int:
-    """One pass over the charges that ended after ``since`` (naive UTC), or over all of them."""
+def run(dsn: str, settings: dict[str, str], vin: str, dry_run: bool = False) -> int:
+    """One pass over all charges at the geofence; return the number of costs that changed."""
     with psycopg.connect(dsn) as connection:
         with connection.cursor() as cursor:
             car_id = find_car(cursor, vin)
             if car_id is None:
                 _LOGGER.info("charge prices found no car: set XPENG_VIN")
                 return 0
-            charges = fixed_price_charges(cursor, car_id, settings["geofence"], since)
+            cursor.execute(SCHEMA)
+            charges = charges_to_price(cursor, car_id, settings["geofence"])
+            connection.commit()
             if not charges:
                 return 0
-            connection.commit()
             means = asyncio.run(fetch_hourly_means(
                 settings["ha_url"], settings["ha_token"], settings["entity"],
                 charges[0]["start"].replace(minute=0, second=0, microsecond=0, tzinfo=timezone.utc),
