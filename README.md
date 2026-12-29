@@ -323,6 +323,58 @@ level.
 When Home Assistant refuses the token, the service logs one error and does not
 send it again until it restarts, because Home Assistant can ban the address.
 
+## Charge prices from Home Assistant
+
+A geofence has one fixed price per kWh. For a tariff that changes with the hour,
+or for solar energy, the history service can take the price from a sensor of
+Home Assistant instead. Set these in `.env`, with `XPENG_HA_URL` and
+`XPENG_HA_TOKEN`:
+
+- `XPENG_PRICE_ENTITY`: a sensor with the price of one kWh, in the currency of
+  your costs, for example the price sensor of your electricity provider. It needs
+  long-term statistics in Home Assistant (`state_class: measurement`).
+- `XPENG_PRICE_GEOFENCE`: the name of the geofence where you charge at home. It
+  needs a price per kWh.
+
+See the new costs first. After you set the variables and before you restart the
+service, this prints them and changes no cost:
+
+```bash
+docker compose run --rm history python charge_prices.py --dry-run
+```
+
+Within about two hours after a charge ends, its cost becomes the average price of
+the sensor during the charge, times the energy, plus the session fee. The service
+also does this for older charges, as far back as the statistics go. A charge
+without statistics keeps the fixed price. The average is by time, so it is less
+exact for a charge with long pauses.
+
+A cost that you typed stays when it differs by more than 10% (and 0.02) from the
+cost at the fixed price. The service finds the charges to price by that fixed
+price, so keep the price of the geofence as it was when you turn this on. When you
+correct the sensor and its statistics, the costs that came from it follow.
+
+A plain tariff sensor counts your own solar energy at the price of the grid. If
+you charge from solar, use a sensor that includes it, such as a template sensor:
+
+```yaml
+template:
+  - sensor:
+      - name: Car charge price
+        unit_of_measurement: EUR/kWh
+        state_class: measurement
+        availability: >
+          {{ is_number(states('sensor.car_charger_power')) and is_number(states('sensor.grid_power')) }}
+        state: >
+          {% set car = [states('sensor.car_charger_power') | float, 1] | max %}
+          {% set grid = [states('sensor.grid_power') | float, 0] | max %}
+          {% set share = [grid / car, 1] | min %}
+          {{ (share * states('sensor.tariff') | float
+              + (1 - share) * states('sensor.feed_in_tariff') | float) | round(5) }}
+```
+
+`sensor.grid_power` is positive when you buy energy.
+
 ## Outside temperature
 
 The provider's own weather value is replaced by a Home Assistant sensor when

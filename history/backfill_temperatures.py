@@ -36,6 +36,18 @@ async def fetch_hourly_temperature(
     ha_url: str, ha_token: str, entity_id: str, start: dt.datetime, end: dt.datetime
 ) -> dict[int, float]:
     """Return {bucket_start_epoch: mean_celsius} from HA long-term statistics."""
+    # Without the unit Home Assistant answers in the one it displays, which can be Fahrenheit.
+    means = await fetch_hourly_means(
+        ha_url, ha_token, entity_id, start, end, {"temperature": "\u00b0C"}
+    )
+    return {bucket: round(mean, 1) for bucket, mean in means.items()}
+
+
+async def fetch_hourly_means(
+    ha_url: str, ha_token: str, entity_id: str, start: dt.datetime, end: dt.datetime,
+    units: dict[str, str] | None = None,
+) -> dict[int, float]:
+    """Return {bucket_start_epoch: mean} from HA long-term statistics."""
     ws_url = ha_url.replace("https://", "wss://").replace("http://", "ws://")
     ws_url = ws_url.rstrip("/") + "/api/websocket"
     buckets: dict[int, float] = {}
@@ -57,8 +69,7 @@ async def fetch_hourly_temperature(
                     "statistic_ids": [entity_id],
                     "period": "hour",
                     "types": ["mean"],
-                    # Without this Home Assistant answers in the unit it displays, which can be Fahrenheit.
-                    "units": {"temperature": "\u00b0C"},
+                    "units": units or {},
                 }
             )
             while True:
@@ -78,7 +89,7 @@ async def fetch_hourly_temperature(
                             mean = float(row["mean"])
                         except (KeyError, TypeError, ValueError):
                             continue
-                        buckets[start_ms // 1000] = round(mean, 1)
+                        buckets[start_ms // 1000] = mean
                 break
     return buckets
 

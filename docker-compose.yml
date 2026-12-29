@@ -170,6 +170,8 @@ services:
       - XPENG_LOCATION_ENTITY=${XPENG_LOCATION_ENTITY:-}
       - XPENG_RANGE_ENTITY=${XPENG_RANGE_ENTITY:-}
       - XPENG_BATTERY_ENTITY=${XPENG_BATTERY_ENTITY:-}
+      - XPENG_PRICE_ENTITY=${XPENG_PRICE_ENTITY:-}
+      - XPENG_PRICE_GEOFENCE=${XPENG_PRICE_GEOFENCE:-}
       - TZ=${TZ:-Australia/Sydney}
     volumes:
       - ./data/history:/data
